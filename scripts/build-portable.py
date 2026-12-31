@@ -263,14 +263,18 @@ def stage_common() -> None:
     (ANGEL / "data" / "tmp").mkdir(parents=True, exist_ok=True)
     (ANGEL / "reports").mkdir(parents=True, exist_ok=True)
 
-    # Root launchers on USB
-    copy_crlf(SRC / "launchers" / "Launch-Hermes-Angel.bat", STAGE / "Launch-Hermes-Angel.bat")
-    copy_crlf(SRC / "launchers" / "Launch-Hermes-Angel-Admin.bat", STAGE / "Launch-Hermes-Angel-Admin.bat")
-    copy_crlf(SRC / "launchers" / "Launch-Hermes-Angel-SafeGPU.bat", STAGE / "Launch-Hermes-Angel-SafeGPU.bat")
-    copy_crlf(SRC / "launchers" / "Run-Quick-Triage.bat", STAGE / "Run-Quick-Triage.bat")
-    copy_lf(SRC / "launchers" / "Launch-Hermes-Angel.sh", STAGE / "Launch-Hermes-Angel.sh")
-    copy_lf(SRC / "launchers" / "Launch-Hermes-Angel.command", STAGE / "Launch-Hermes-Angel.command")
-    shutil.copy2(SRC / "README-USB.md", STAGE / "README-HERMES-ANGEL.md")
+    # Clean, unmistakable USB root: one launcher per OS (Windows, macOS, Linux) + HermesAngel/
+    copy_crlf(SRC / "launchers" / "Hermes-Angel-Windows.bat", STAGE / "Hermes-Angel-Windows.bat")
+    copy_lf(SRC / "launchers" / "Hermes-Angel-Linux.sh", STAGE / "Hermes-Angel-Linux.sh")
+    copy_lf(SRC / "launchers" / "Hermes-Angel-macOS.command", STAGE / "Hermes-Angel-macOS.command")
+
+    # Advanced launchers & docs tucked cleanly inside HermesAngel/Advanced/
+    adv_dir = ANGEL / "Advanced"
+    adv_dir.mkdir(parents=True, exist_ok=True)
+    copy_crlf(SRC / "launchers" / "advanced" / "Launch-Admin.bat", adv_dir / "Launch-Admin.bat")
+    copy_crlf(SRC / "launchers" / "advanced" / "Launch-SafeGPU.bat", adv_dir / "Launch-SafeGPU.bat")
+    copy_crlf(SRC / "launchers" / "advanced" / "Run-Quick-Triage.bat", adv_dir / "Run-Quick-Triage.bat")
+    shutil.copy2(SRC / "README-USB.md", ANGEL / "README.md")
 
     # Internal launchers
     shutil.copy2(SRC / "launchers" / "launch-win.ps1", ANGEL / "launch-win.ps1")

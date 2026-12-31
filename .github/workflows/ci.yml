@@ -22,8 +22,8 @@ jobs:
             scripts/verify-linux-and-iso.sh \
             src/diagnostics/angel-diag.sh \
             src/diagnostics/angel-rescue.sh \
-            src/launchers/Launch-Hermes-Angel.sh \
-            src/launchers/Launch-Hermes-Angel.command \
+            src/launchers/Hermes-Angel-Linux.sh \
+            src/launchers/Hermes-Angel-macOS.command \
             src/launchers/angel-diag-win.sh \
             src/live-overlay/usr/local/bin/hermes-angel \
             src/live-overlay/usr/local/bin/hermes-angel-session-start.sh \
@@ -46,8 +46,8 @@ jobs:
               "scripts/verify-linux-and-iso.sh",
               "src/diagnostics/angel-diag.sh",
               "src/diagnostics/angel-rescue.sh",
-              "src/launchers/Launch-Hermes-Angel.sh",
-              "src/launchers/Launch-Hermes-Angel.command",
+              "src/launchers/Hermes-Angel-Linux.sh",
+              "src/launchers/Hermes-Angel-macOS.command",
               "src/launchers/angel-diag-win.sh",
               "src/live-overlay/usr/local/bin/hermes-angel",
               "src/live-overlay/usr/local/bin/hermes-angel-session-start.sh",

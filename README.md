@@ -16,14 +16,12 @@ Hermes Angel turns any 16 GB+ USB flash drive into a **Ventoy-free, dual-mode AI
 ```text
 USB Flash Drive (GPT, 16 GB+ recommended, 32 GB ideal)
 ├── Partition 1: HERMESANGEL (exFAT, visible in Windows/macOS/Linux)
-│   ├── Launch-Hermes-Angel.bat           # Windows x64/ARM64 auto-detect
-│   ├── Launch-Hermes-Angel-Admin.bat     # Windows elevated repair mode
-│   ├── Launch-Hermes-Angel-SafeGPU.bat   # Windows --disable-gpu (broken display drivers)
-│   ├── Run-Quick-Triage.bat              # Instant offline hardware/SMART/BSOD/log report
-│   ├── Launch-Hermes-Angel.sh            # Linux x64/ARM64 (noexec + FUSE-free fallback)
-│   ├── Launch-Hermes-Angel.command       # macOS Apple Silicon (exFAT-safe ditto staging)
-│   ├── README-HERMES-ANGEL.md
+│   ├── Hermes-Angel-Windows.bat          # Windows x64/ARM64 — 1-click launcher
+│   ├── Hermes-Angel-macOS.command        # macOS Apple Silicon — 1-click launcher
+│   ├── Hermes-Angel-Linux.sh             # Linux x64/ARM64 — 1-click launcher
 │   └── HermesAngel/
+│       ├── Advanced/                     # Launch-Admin.bat, Launch-SafeGPU.bat, Run-Quick-Triage.bat
+│       ├── README.md                     # On-USB quick-start guide
 │       ├── bin/                          # Official Nous Hermes Light binaries (5 platforms)
 │       ├── data/hermes-home/             # Shared portable gateway connections & auth
 │       ├── data/user-data/<platform>/    # Isolated Electron state + pre-staged Git/CUA/rg

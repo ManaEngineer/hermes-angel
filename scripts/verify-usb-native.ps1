@@ -39,22 +39,24 @@ Check "Partition 3 is hidden Linux ANGEL_LIVE partition" (($parts[2].GptType -eq
 Check "Partition 4 is hidden Linux writable persistence partition" (($parts[3].GptType -eq "{0fc63daf-8483-4772-8e79-3d69d8477de4}") -and (-not $parts[3].DriveLetter))
 Check "No Ventoy directory or ISO clutter on $usb" ((-not (Test-Path (Join-Path $usb "ventoy"))) -and (-not (Test-Path (Join-Path $usb "ubuntu-24.04.5.1-desktop-amd64.iso"))))
 
-# 2. Root launchers & README
+# 2. Clean USB root (1 launcher per OS) & Advanced folder
 foreach ($f in @(
-    "Launch-Hermes-Angel.bat",
-    "Launch-Hermes-Angel-Admin.bat",
-    "Launch-Hermes-Angel-SafeGPU.bat",
-    "Run-Quick-Triage.bat",
-    "Launch-Hermes-Angel.sh",
-    "Launch-Hermes-Angel.command",
-    "README-HERMES-ANGEL.md"
+    "Hermes-Angel-Windows.bat",
+    "Hermes-Angel-macOS.command",
+    "Hermes-Angel-Linux.sh"
 )) {
     $p = Join-Path $usb $f
-    Check "USB root file: $f" (Test-Path $p)
+    Check "USB root launcher: $f" (Test-Path $p)
 }
+$rootItems = (Get-ChildItem $usb).Count
+Check "USB root is clutter-free (<= 4 items)" ($rootItems -le 4) "count=$rootItems"
 
-# 3. Portable platform binaries & pre-staged Light tools
+# 3. Portable platform binaries, advanced launchers & pre-staged Light tools
 foreach ($rel in @(
+    "HermesAngel\README.md",
+    "HermesAngel\Advanced\Launch-Admin.bat",
+    "HermesAngel\Advanced\Launch-SafeGPU.bat",
+    "HermesAngel\Advanced\Run-Quick-Triage.bat",
     "HermesAngel\bin\win-x64\app\hermes-light-canary.exe",
     "HermesAngel\bin\win-x64\app\resources\install-stamp.json",
     "HermesAngel\bin\win-arm64\app\hermes-light-canary.exe",
@@ -85,8 +87,8 @@ foreach ($rel in @(
 
 # 4. Pure LF line endings on POSIX scripts
 foreach ($rel in @(
-    "Launch-Hermes-Angel.sh",
-    "Launch-Hermes-Angel.command",
+    "Hermes-Angel-Linux.sh",
+    "Hermes-Angel-macOS.command",
     "HermesAngel\diagnostics\angel-diag.sh",
     "HermesAngel\diagnostics\angel-rescue.sh",
     "HermesAngel\diagnostics\bin-win\angel-diag"

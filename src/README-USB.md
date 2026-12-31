@@ -11,12 +11,14 @@ Plug this USB stick into any running computer and launch:
 
 | OS | What to Run | Notes |
 |---|---|---|
-| **Windows 10/11 (x64 & ARM64)** | Double-click `Launch-Hermes-Angel.bat` | Auto-detects x64/ARM64. Zero host footprint (`--user-data-dir`). Pre-staged Git Bash, `cua-driver`, `ripgrep`, and `angel-diag`. |
-| **Windows (Admin Repair Mode)** | Double-click `Launch-Hermes-Angel-Admin.bat` | Elevated mode for `sfc`, `dism`, `chkdsk`, Event Log/Driver repair. |
-| **Windows (Broken GPU Driver)** | Double-click `Launch-Hermes-Angel-SafeGPU.bat` | Disables GPU acceleration (`--disable-gpu`) for crash-prone display drivers. |
-| **Windows (Offline Quick Triage)** | Double-click `Run-Quick-Triage.bat` | Instant hardware/SMART/BSOD/EventLog/Network report saved to `HermesAngel\reports\`. |
-| **Linux (x64 & ARM64)** | Run `./Launch-Hermes-Angel.sh` | Handles `noexec` USB mounts, missing `libfuse2`, and AppArmor sandbox automatically. |
-| **macOS (Apple Silicon)** | Double-click `Launch-Hermes-Angel.command` | Extracts signed `.app` cleanly to `/tmp` while keeping all config/state on USB. |
+| **Windows 10/11 (x64 & ARM64)** | Double-click `Hermes-Angel-Windows.bat` | Auto-detects x64/ARM64. Zero host footprint (`--user-data-dir`). Pre-staged Git Bash, `cua-driver`, `ripgrep`, and `angel-diag`. |
+| **macOS (Apple Silicon)** | Double-click `Hermes-Angel-macOS.command` | Extracts signed `.app` cleanly to `/tmp` while keeping all config/state on USB. |
+| **Linux (x64 & ARM64)** | Run `./Hermes-Angel-Linux.sh` | Handles `noexec` USB mounts, missing `libfuse2`, and AppArmor sandbox automatically. |
+
+**Advanced Windows Tools** (inside `HermesAngel\Advanced\`):
+- `Launch-Admin.bat` — Elevated admin mode for `sfc`, `dism`, `chkdsk`, Event Log/Driver repair.
+- `Launch-SafeGPU.bat` — Disables GPU acceleration (`--disable-gpu`) for crash-prone display drivers.
+- `Run-Quick-Triage.bat` — Instant offline hardware/SMART/BSOD/EventLog/Network report saved to `HermesAngel\reports\`.
 
 ### First-Time Setup (Done Once, Works Everywhere!)
 1. Launch Hermes Angel on any computer (or in Live Rescue OS).

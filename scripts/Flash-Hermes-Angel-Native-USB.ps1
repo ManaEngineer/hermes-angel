@@ -224,21 +224,17 @@ finally:
     Start-Sleep -Seconds 1
     Format-Volume -DriveLetter $DriveLetter -FileSystem exFAT -NewFileSystemLabel "HERMESANGEL" -Confirm:$false | Out-Null
 
-    Write-Host "`n[4/6] Updating staged README-HERMES-ANGEL.md & angel-rescue.sh ..." -ForegroundColor Cyan
-    Copy-Item -Path (Join-Path $root "src\README-USB.md") -Destination (Join-Path $stage "README-HERMES-ANGEL.md") -Force
+    Write-Host "`n[4/6] Updating staged README.md & angel-rescue.sh ..." -ForegroundColor Cyan
+    Copy-Item -Path (Join-Path $root "src\README-USB.md") -Destination (Join-Path $stage "HermesAngel\README.md") -Force
     $arSrc = (Get-Content (Join-Path $root "src\diagnostics\angel-rescue.sh") -Raw) -replace "`r`n", "`n"
     [System.IO.File]::WriteAllText((Join-Path $stage "HermesAngel\diagnostics\angel-rescue.sh"), $arSrc, (New-Object System.Text.UTF8Encoding($false)))
 
     Write-Host "`n[5/6] Syncing Hermes Angel Portable Host Suite onto ${DriveLetter}:\ (HERMESANGEL)..." -ForegroundColor Cyan
     $usb = "${DriveLetter}:\"
     foreach ($f in @(
-        "Launch-Hermes-Angel.bat",
-        "Launch-Hermes-Angel-Admin.bat",
-        "Launch-Hermes-Angel-SafeGPU.bat",
-        "Run-Quick-Triage.bat",
-        "Launch-Hermes-Angel.sh",
-        "Launch-Hermes-Angel.command",
-        "README-HERMES-ANGEL.md"
+        "Hermes-Angel-Windows.bat",
+        "Hermes-Angel-macOS.command",
+        "Hermes-Angel-Linux.sh"
     )) {
         Copy-Item -Path (Join-Path $stage $f) -Destination (Join-Path $usb $f) -Force
     }

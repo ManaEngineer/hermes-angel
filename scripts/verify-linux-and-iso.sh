@@ -2,8 +2,8 @@
 set -euo pipefail
 echo "=== 1. Bash syntax check (bash -n) on all POSIX launchers & scripts ==="
 for s in \
-  /work/build/portable-stage/Launch-Hermes-Angel.sh \
-  /work/build/portable-stage/Launch-Hermes-Angel.command \
+  /work/build/portable-stage/Hermes-Angel-Linux.sh \
+  /work/build/portable-stage/Hermes-Angel-macOS.command \
   /work/build/portable-stage/HermesAngel/diagnostics/angel-diag.sh \
   /work/build/portable-stage/HermesAngel/diagnostics/angel-rescue.sh \
   /work/build/portable-stage/HermesAngel/diagnostics/bin-win/angel-diag \
