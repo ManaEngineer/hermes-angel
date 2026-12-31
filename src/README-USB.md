@@ -1,5 +1,5 @@
 # HERMES ANGEL — Plug-and-Play Computer Troubleshooting USB
-Powered by **Nous Hermes Light** (`canary.20261230T064714Z-v1.1.2`) + **Ubuntu 24.04.5 LTS Live Rescue OS**
+Powered by **Nous Hermes Light** (`canary.20261231T064742Z-v1.1.2`) + **Ubuntu 24.04.5 LTS Live Rescue OS**
 
 Hermes Angel is a **standalone, direct-booting, Ventoy-free** plug-and-play USB toolkit with **two seamless modes**, **zero installation** on target PCs, and **shared saved gateway connections** across every platform.
 

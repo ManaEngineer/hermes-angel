@@ -30,7 +30,8 @@ SRC = ROOT / "src"
 STAGE = ROOT / "build" / "portable-stage"
 ANGEL = STAGE / "HermesAngel"
 
-VER = "1.1.2_canary.20261230T064714Z"
+VER = "1.1.2_canary.20261231T064742Z"
+TAG = "canary.20261231T064742Z-v1.1.2"
 GIT_VER = "2.56.1+1"
 CUA_VER = "0.82.1"
 RG_VER = "15.2.0"
@@ -145,13 +146,20 @@ def stage_windows(arch: str) -> None:
     print(f"\n=== Staging Windows ({arch}) ===")
     msix = CACHE / f"HermesLight-{VER}-{arch}.msix"
     bin_dir = ANGEL / "bin" / arch
-    if not (bin_dir / "app" / "hermes-light-canary.exe").is_file():
+    stamp_file = bin_dir / "app" / "resources" / "install-stamp.json"
+    current_tag = None
+    if stamp_file.is_file():
+        try:
+            current_tag = json.loads(stamp_file.read_text(encoding="utf-8")).get("tag")
+        except Exception:
+            current_tag = None
+    if not (bin_dir / "app" / "hermes-light-canary.exe").is_file() or current_tag != TAG:
         if bin_dir.exists():
             shutil.rmtree(bin_dir)
         print(f"  [extract] {msix.name} -> {bin_dir}")
         extract_zip(msix, bin_dir)
     else:
-        print(f"  [ok] {arch} app already extracted")
+        print(f"  [ok] {arch} app ({TAG}) already extracted")
 
     # Verify bundled portable-git.sfx hash
     sfx = bin_dir / "app" / "resources" / "portable-git.sfx"
@@ -299,7 +307,7 @@ def stage_common() -> None:
     manifest = {
         "product": "Hermes Angel",
         "upstream": "NousResearch/hermes-agent (Hermes Light)",
-        "tag": "canary.20261230T064714Z-v1.1.2",
+        "tag": TAG,
         "version": VER,
         "tools": {
             "git": GIT_VER,

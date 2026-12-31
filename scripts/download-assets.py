@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / "cache"
 CACHE.mkdir(parents=True, exist_ok=True)
 
-TAG = "canary.20261230T064714Z-v1.1.2"
-VER = "1.1.2_canary.20261230T064714Z"
+TAG = "canary.20261231T064742Z-v1.1.2"
+VER = "1.1.2_canary.20261231T064742Z"
 BASE = f"https://hermes-assets.nousresearch.com/releases/tag/{TAG}"
 
 UBUNTU_ISO_NAME = "ubuntu-24.04.5.1-desktop-amd64.iso"
@@ -43,7 +43,7 @@ ASSETS: list[tuple[str, str, str | None, str | None]] = [
         f"HermesLight-{VER}-linux-x86_64.AppImage",
         f"{BASE}/HermesLight-{VER}-linux-x86_64.AppImage",
         "sha512_b64",
-        "0eT0CnZGAlQbuVJBatEGz5LZHQsvDEhrg/+Tp6oOaWX/i9WS/xt8zWxQfB2BKmTToRJw/Fh24BSSEKTtNsncfQ==",
+        "QHgWHFvypPE9vnfFQOKTF1KB26838Djjes3WuLkCRATsoC/0fjbcYDh+NIzRytwsPSml/2/OwAtgtUWVNpw/ow==",
     ),
     (
         f"HermesLight-{VER}-linux-arm64.AppImage",

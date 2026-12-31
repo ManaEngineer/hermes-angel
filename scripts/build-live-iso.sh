@@ -15,7 +15,7 @@
 set -euo pipefail
 
 BASE_ISO="/work/cache/ubuntu-24.04.5.1-desktop-amd64.iso"
-APPIMAGE="/work/cache/HermesLight-1.1.2_canary.20261230T064714Z-linux-x86_64.AppImage"
+APPIMAGE="/work/cache/HermesLight-1.1.2_canary.20261231T064742Z-linux-x86_64.AppImage"
 CUA_TAR="/work/cache/cua-driver-rs-0.82.1-linux-x86_64-binary.tar.gz"
 RG_TAR="/work/cache/ripgrep-15.2.0-x86_64-unknown-linux-musl.tar.gz"
 OUT_ISO="/work/build/Hermes-Angel-Live-x86_64.iso"

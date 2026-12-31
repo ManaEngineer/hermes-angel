@@ -39,7 +39,7 @@ USB Flash Drive (GPT, 16 GB+ recommended, 32 GB ideal)
 
 - **Zero Host Footprint:** Launchers pass both `--user-data-dir` and `HERMES_HOME` pointing to the USB drive so nothing is written to `%APPDATA%`, `%LOCALAPPDATA%`, or `~/.hermes` on the target computer.
 - **One Login, Every Machine:** Uses Hermes Light's portable plain-text token policy (`secure-token-storage.json`) in shared `HERMES_HOME` so signing into Nous Portal or a self-hosted Hermes gateway once carries across Windows, Linux, macOS, and the Live Rescue OS (see [SECURITY.md](SECURITY.md) for physical custody best practices).
-- **Instant Device Bridge (Zero Downloads):** Pre-stages the exact `pm/lock.json`-pinned **PortableGit 2.56.1+1**, **cua-driver 0.82.1**, and SHA-256-verified **ripgrep 15.2.0** for each platform.
+- **Instant Device Bridge (Zero Downloads):** Powered by Hermes Light `canary.20261231T064742Z-v1.1.2` (which automatically declares the host computer to your remote agent and prompts with a one-click **Allow** card in chat on first use). Pre-stages the exact `pm/lock.json`-pinned **PortableGit 2.56.1+1**, **cua-driver 0.82.1**, and SHA-256-verified **ripgrep 15.2.0** for each platform.
 - **Built-In Triage & Rescue CLIs:**
   - `angel-diag` (Windows PowerShell + Linux/macOS Bash): Zero-dependency read-only collector for hardware, SMART/NVMe health, BSOD minidumps, Event Logs/journalctl, Device Manager errors, network/DNS, processes, and startup items -> saves Markdown + JSON reports.
   - `angel-rescue` (Live Rescue OS): `scan`, `health`, `mount-ro` (read-only by default), `inspect-win` (offline Windows dumps & BitLocker detection), `efi` (`efibootmgr -v`).
