@@ -1,0 +1,81 @@
+name: Check Upstream Hermes Light
+
+on:
+  schedule:
+    # Weekly on Mondays at 12:00 UTC
+    - cron: '0 12 * * 1'
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Nous Hermes Light release channel to check'
+        required: false
+        default: 'canary'
+        type: choice
+        options:
+          - canary
+          - stable
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check-upstream:
+    name: Check Nous Hermes Light Release Feed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check upstream release manifest & lockfile
+        id: check
+        env:
+          INPUT_CHANNEL: ${{ github.event.inputs.channel }}
+        run: |
+          set -euo pipefail
+          ARGS=(--check --write --github-output "$GITHUB_OUTPUT")
+          if [ -n "${INPUT_CHANNEL:-}" ]; then
+            ARGS+=(--channel "$INPUT_CHANNEL")
+          fi
+          python3 scripts/upstream_versions.py "${ARGS[@]}"
+
+      - name: Create or update PR when newer Hermes Light release is available
+        if: steps.check.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OLD_TAG: ${{ steps.check.outputs.old_tag }}
+          NEW_TAG: ${{ steps.check.outputs.new_tag }}
+          NEW_COMMIT: ${{ steps.check.outputs.new_commit }}
+          CHANNEL: ${{ steps.check.outputs.channel }}
+        run: |
+          set -euo pipefail
+          BRANCH="chore/bump-hermes-light-${CHANNEL}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$BRANCH"
+          git add versions.json
+          git commit -m "chore: bump Hermes Light to ${NEW_TAG}"
+          git push --force-with-lease origin "$BRANCH"
+
+          PR_TITLE="chore: bump Hermes Light to ${NEW_TAG}"
+          PR_BODY="$(cat <<EOF
+          Automated upstream release check against Nous's official \`${CHANNEL}\` channel manifest.
+
+          - **Previous tag:** \`${OLD_TAG}\`
+          - **New tag:** \`${NEW_TAG}\`
+          - **Upstream commit:** \`NousResearch/hermes-agent@${NEW_COMMIT}\`
+          - Verified all 5 platform artifacts (\`win-x64\`, \`win-arm64\`, \`linux-x64\`, \`linux-arm64\`, \`mac-arm64\`) via HTTP HEAD and synced pinned tool hashes (\`git\`, \`cua-driver\`, \`ripgrep\`) from \`pm/lock.json\`.
+
+          Once CI passes and this PR is merged, existing USB sticks can refresh in place without losing saved logins by running \`Update-Hermes-Angel-USB.bat\`.
+          EOF
+          )"
+
+          EXISTING_PR="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --title "$PR_TITLE" --body "$PR_BODY"
+            echo "Updated existing PR #${EXISTING_PR}"
+          else
+            gh pr create --base main --head "$BRANCH" --title "$PR_TITLE" --body "$PR_BODY"
+          fi

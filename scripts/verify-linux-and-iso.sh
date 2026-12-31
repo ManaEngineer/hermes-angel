@@ -49,10 +49,10 @@ test -x "$TMP/layer/opt/hermes-angel/hermes-light/AppRun"
 echo "  [PASS] Extracted Nous Hermes Light AppRun executable present"
 test -x "$TMP/layer/usr/local/bin/cua-driver"
 file "$TMP/layer/usr/local/bin/cua-driver" | grep -q "ELF 64-bit LSB pie executable"
-echo "  [PASS] cua-driver v0.82.1 valid ELF x86-64 PIE executable (GUI libs provided by Ubuntu Desktop base)"
+echo "  [PASS] cua-driver valid ELF x86-64 PIE executable (GUI libs provided by Ubuntu Desktop base)"
 ldd "$TMP/layer/usr/local/bin/cua-driver" | head -n 20 || true
 test -x "$TMP/layer/usr/local/bin/rg"
-echo "  [PASS] ripgrep v15.2.0 executable present"
+echo "  [PASS] ripgrep executable present"
 "$TMP/layer/usr/local/bin/rg" --version
 echo "  [PASS] ripgrep executes cleanly"
 # Confirm exact byte parity between /opt/hermes-angel/tools/* and /usr/local/bin/*

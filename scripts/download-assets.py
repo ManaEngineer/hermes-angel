@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Download and cryptographically verify official Nous Hermes Light builds, pinned tools,
-and optionally the base Ubuntu 24.04.5 LTS Desktop ISO."""
+and optionally the base Ubuntu 24.04.5 LTS Desktop ISO.
+
+By default, downloads exact pinned versions from <repo>/versions.json for reproducible builds.
+Pass --latest to resolve the newest verified Hermes Light build + lockfile tools live from Nous.
+"""
 
 from __future__ import annotations
 
 import argparse
 import base64
 import hashlib
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -15,105 +20,11 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / "cache"
+BUILD = ROOT / "build"
 CACHE.mkdir(parents=True, exist_ok=True)
 
-TAG = "canary.20261231T064742Z-v1.1.2"
-VER = "1.1.2_canary.20261231T064742Z"
-BASE = f"https://hermes-assets.nousresearch.com/releases/tag/{TAG}"
-
-UBUNTU_ISO_NAME = "ubuntu-24.04.5.1-desktop-amd64.iso"
-UBUNTU_ISO_URL = f"https://releases.ubuntu.com/24.04.5/{UBUNTU_ISO_NAME}"
-
-# (filename, url, hash_algo, expected_hash)
-ASSETS: list[tuple[str, str, str | None, str | None]] = [
-    # Official Hermes Light Desktop builds (exact matching canary)
-    (
-        f"HermesLight-{VER}-win-x64.msix",
-        f"{BASE}/HermesLight-{VER}-win-x64.msix",
-        None,
-        None,
-    ),
-    (
-        f"HermesLight-{VER}-win-arm64.msix",
-        f"{BASE}/HermesLight-{VER}-win-arm64.msix",
-        None,
-        None,
-    ),
-    (
-        f"HermesLight-{VER}-linux-x86_64.AppImage",
-        f"{BASE}/HermesLight-{VER}-linux-x86_64.AppImage",
-        "sha512_b64",
-        "QHgWHFvypPE9vnfFQOKTF1KB26838Djjes3WuLkCRATsoC/0fjbcYDh+NIzRytwsPSml/2/OwAtgtUWVNpw/ow==",
-    ),
-    (
-        f"HermesLight-{VER}-linux-arm64.AppImage",
-        f"{BASE}/HermesLight-{VER}-linux-arm64.AppImage",
-        None,
-        None,
-    ),
-    (
-        f"HermesLight-{VER}-mac-arm64.zip",
-        f"{BASE}/HermesLight-{VER}-mac-arm64.zip",
-        None,
-        None,
-    ),
-    # Pinned cua-driver v0.82.1 (from NousResearch/hermes-agent pm/lock.json)
-    (
-        "cua-driver-rs-0.82.1-windows-x86_64-binary.zip",
-        "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.82.1/cua-driver-rs-0.82.1-windows-x86_64-binary.zip",
-        "sha256",
-        "3ce6a9f4efb1c27e9dedda8d80755b294a1d8bcad2e854b58eda574f8c176b82",
-    ),
-    (
-        "cua-driver-rs-0.82.1-windows-arm64-binary.zip",
-        "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.82.1/cua-driver-rs-0.82.1-windows-arm64-binary.zip",
-        "sha256",
-        "8c2498535ebaf6a1ed215fb48db9d1b6017f1b880643a11b0f7b1a3705ce7aa7",
-    ),
-    (
-        "cua-driver-rs-0.82.1-linux-x86_64-binary.tar.gz",
-        "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.82.1/cua-driver-rs-0.82.1-linux-x86_64-binary.tar.gz",
-        "sha256",
-        "0e9bdfb6d26342e5585c2fd52888de71440f123105d1356f278589f9b80caefd",
-    ),
-    (
-        "cua-driver-rs-0.82.1-linux-arm64-binary.tar.gz",
-        "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.82.1/cua-driver-rs-0.82.1-linux-arm64-binary.tar.gz",
-        "sha256",
-        "a078777839b883b2c68b47cd62100d964628effc1f5c56f83dd4e775b1e40aef",
-    ),
-    (
-        "cua-driver-rs-0.82.1-darwin-universal.tar.gz",
-        "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.82.1/cua-driver-rs-0.82.1-darwin-universal.tar.gz",
-        "sha256",
-        "586c628a976251254a5373b388fd96b660208191a82d685d36b9245a4ff4a260",
-    ),
-    # Pinned ripgrep v15.2.0 (from NousResearch/hermes-agent pm/lock.json)
-    (
-        "ripgrep-15.2.0-x86_64-pc-windows-msvc.zip",
-        "https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-x86_64-pc-windows-msvc.zip",
-        "sha256",
-        "71b2fef860abe467217a538ff31de02f5258807c0129f771846f87bd029aafc5",
-    ),
-    (
-        "ripgrep-15.2.0-x86_64-unknown-linux-musl.tar.gz",
-        "https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-x86_64-unknown-linux-musl.tar.gz",
-        "sha256",
-        "33e15bcf1624b25cdd2a55813a47a2f95dbe126268203e76aa6a585d1e7b149c",
-    ),
-    (
-        "ripgrep-15.2.0-aarch64-unknown-linux-musl.tar.gz",
-        "https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-aarch64-unknown-linux-musl.tar.gz",
-        "sha256",
-        "800b1e7206afe799dfb5a6901f23147cfaabe0e52210538100f61e86e1740915",
-    ),
-    (
-        "ripgrep-15.2.0-aarch64-apple-darwin.tar.gz",
-        "https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-aarch64-apple-darwin.tar.gz",
-        "sha256",
-        "3750b2e93f37e0c692657da574d7019a101c0084da05a790c83fd335bad973e4",
-    ),
-]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from upstream_versions import VERSIONS_FILE, load_versions, resolve_latest, save_versions  # noqa: E402
 
 
 def compute_hash(path: Path, algo: str) -> str:
@@ -143,18 +54,74 @@ def download_file(url: str, dest: Path) -> None:
     tmp.replace(dest)
 
 
+def collect_assets(manifest: dict, with_ubuntu_iso: bool) -> list[tuple[str, str, str | None, str | None]]:
+    assets: list[tuple[str, str, str | None, str | None]] = []
+
+    for plat in ("win-x64", "win-arm64", "linux-x64", "linux-arm64", "mac-arm64"):
+        info = manifest["hermes_light"]["assets"][plat]
+        assets.append((info["filename"], info["url"], info.get("hash_algo"), info.get("hash")))
+
+    for tool_key in ("cua_driver", "ripgrep"):
+        for info in manifest["tools"][tool_key]["artifacts"].values():
+            assets.append((info["filename"], info["url"], "sha256", info["sha256"]))
+
+    if with_ubuntu_iso:
+        iso = manifest["ubuntu_iso"]
+        assets.append((iso["filename"], iso["url"], None, None))
+
+    return assets
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--with-ubuntu-iso",
         action="store_true",
-        help=f"Also download base {UBUNTU_ISO_NAME} (~6.25 GB) needed to build the Rescue Live OS.",
+        help="Also download the base Ubuntu Desktop ISO (~6.25 GB) needed to build the Rescue Live OS.",
+    )
+    parser.add_argument(
+        "--latest",
+        action="store_true",
+        help="Resolve the newest verified Hermes Light release + lockfile tools live from Nous.",
+    )
+    parser.add_argument(
+        "--channel",
+        choices=["canary", "stable"],
+        default=None,
+        help="Release channel for --latest (default: channel in versions.json).",
+    )
+    parser.add_argument(
+        "--update-versions",
+        action="store_true",
+        help="With --latest, also save the newly resolved release into versions.json.",
+    )
+    parser.add_argument(
+        "--manifest",
+        type=Path,
+        default=VERSIONS_FILE,
+        help="Path to versions manifest (default: versions.json).",
     )
     args = parser.parse_args(argv)
 
-    assets = list(ASSETS)
-    if args.with_ubuntu_iso:
-        assets.append((UBUNTU_ISO_NAME, UBUNTU_ISO_URL, None, None))
+    manifest = load_versions(args.manifest)
+    if args.latest:
+        channel = args.channel or manifest.get("channel", "canary")
+        print(f"[resolve] Querying Nous '{channel}' channel for newest verified Hermes Light build...")
+        manifest = resolve_latest(channel=channel, base_manifest=manifest)
+        BUILD.mkdir(parents=True, exist_ok=True)
+        resolved_out = BUILD / "resolved-versions.json"
+        save_versions(manifest, resolved_out)
+        print(
+            f"[resolve] Using {manifest['hermes_light']['tag']} "
+            f"(commit {manifest['hermes_light']['commit'][:12]}, saved snapshot to {resolved_out})"
+        )
+        if args.update_versions:
+            save_versions(manifest, args.manifest)
+            print(f"[resolve] Updated {args.manifest}")
+    else:
+        print(f"[manifest] Using pinned {manifest['hermes_light']['tag']} from {args.manifest.name}")
+
+    assets = collect_assets(manifest, with_ubuntu_iso=args.with_ubuntu_iso)
 
     failures = 0
     for name, url, algo, expected in assets:

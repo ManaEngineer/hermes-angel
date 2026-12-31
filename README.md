@@ -39,7 +39,7 @@ USB Flash Drive (GPT, 16 GB+ recommended, 32 GB ideal)
 
 - **Zero Host Footprint:** Launchers pass both `--user-data-dir` and `HERMES_HOME` pointing to the USB drive so nothing is written to `%APPDATA%`, `%LOCALAPPDATA%`, or `~/.hermes` on the target computer.
 - **One Login, Every Machine:** Uses Hermes Light's portable plain-text token policy (`secure-token-storage.json`) in shared `HERMES_HOME` so signing into Nous Portal or a self-hosted Hermes gateway once carries across Windows, Linux, macOS, and the Live Rescue OS (see [SECURITY.md](SECURITY.md) for physical custody best practices).
-- **Instant Device Bridge (Zero Downloads):** Powered by Hermes Light `canary.20261231T064742Z-v1.1.2` (which automatically declares the host computer to your remote agent and prompts with a one-click **Allow** card in chat on first use). Pre-stages the exact `pm/lock.json`-pinned **PortableGit 2.56.1+1**, **cua-driver 0.82.1**, and SHA-256-verified **ripgrep 15.2.0** for each platform.
+- **Instant Device Bridge (Zero Downloads):** Tracks Nous Hermes Light via a single [versions.json](versions.json) manifest (currently `canary.20261231T064742Z-v1.1.2`, which automatically declares the host computer to your remote agent and prompts with a one-click **Allow** card in chat on first use). Pre-stages the exact `pm/lock.json`-pinned **PortableGit**, **cua-driver**, and SHA-256-verified **ripgrep** for each platform.
 - **Built-In Triage & Rescue CLIs:**
   - `angel-diag` (Windows PowerShell + Linux/macOS Bash): Zero-dependency read-only collector for hardware, SMART/NVMe health, BSOD minidumps, Event Logs/journalctl, Device Manager errors, network/DNS, processes, and startup items -> saves Markdown + JSON reports.
   - `angel-rescue` (Live Rescue OS): `scan`, `health`, `mount-ro` (read-only by default), `inspect-win` (offline Windows dumps & BitLocker detection), `efi` (`efibootmgr -v`).
@@ -56,10 +56,14 @@ USB Flash Drive (GPT, 16 GB+ recommended, 32 GB ideal)
 - **16 GB+ USB flash drive** (32 GB recommended)
 
 ### 1. Download Official Upstream Assets
-Fetches and cryptographically verifies official Nous Hermes Light builds, pinned `cua-driver`, `ripgrep`, and the base Ubuntu 24.04.5 Desktop ISO into `cache/` (gitignored):
+Fetches and cryptographically verifies official Nous Hermes Light builds, pinned `cua-driver`, `ripgrep`, and the base Ubuntu 24.04.5 Desktop ISO into `cache/` (gitignored) using [versions.json](versions.json):
 
 ```bash
+# Reproducible build from pinned versions.json:
 python scripts/download-assets.py --with-ubuntu-iso
+
+# Or resolve the newest verified upstream release live from Nous:
+python scripts/download-assets.py --latest --with-ubuntu-iso
 ```
 
 ### 2. Build the Docker Packaging & QEMU Verification Image
@@ -93,10 +97,30 @@ The flasher automatically runs `scripts/verify-usb-native.ps1` at the end to con
 
 ---
 
+## Keeping Hermes Light Up to Date
+
+No upstream binaries are ever stored in this repository. All version pins live in one file: [versions.json](versions.json).
+
+- **Automated Weekly Repo Updates:** [.github/workflows/check-upstream.yml](.github/workflows/check-upstream.yml) checks Nous's official release channel manifest (`releases/channels/canary.json` or `stable.json`) and matching `pm/lock.json` weekly (or on manual workflow trigger), verifies all 5 platform artifacts exist, and opens a PR bumping `versions.json`.
+- **One-Command USB Refresh (Preserves Logins & Reports):** Plug in your existing Hermes Angel USB and double-click `Update-Hermes-Angel-USB.bat` (or run PowerShell below). It refreshes `HermesAngel\bin\`, launchers, diagnostics, and pre-staged tools **without touching** `data\hermes-home\` (saved logins/tokens), `user-device-light.json`, or `reports\`:
+
+```powershell
+# Refresh Portable Mode with the newest verified Hermes Light release:
+.\scripts\Update-Hermes-Angel-USB.ps1 -Latest
+
+# Also rebuild & UAC-update hidden Rescue OS Partition 3 (ANGEL_LIVE) in place:
+.\scripts\Update-Hermes-Angel-USB.ps1 -Latest -IncludeRescueOS
+```
+
+- **Refresh Rescue OS Partition Only:** If you've already built an updated `build\native-usb\angel-live.ext4.img`, double-click `Update-RescueOS-Only.bat` to flash only hidden Partition 3 without touching `D:\` or your saved logins.
+
+---
+
 ## Repository Structure
 
+- `versions.json` — Single source of truth for Hermes Light tag/URLs, pinned `pm/lock.json` tool hashes (`git`, `cua-driver`, `ripgrep`), and base Ubuntu ISO.
 - `Dockerfile.iso-builder` — Ubuntu 24.04 container with `xorriso`, `squashfs-tools`, `e2fsprogs`, `exfatprogs`, `mtools`, `parted`, `ovmf`, and `qemu-system-x86`.
-- `scripts/` — Download, portable staging, artwork generation, Live ISO/partition builders, QEMU OVMF Secure Boot test harness, interactive USB flasher, and verification suites.
+- `scripts/` — Upstream version resolver, downloader, portable staging, artwork generation, Live ISO/partition builders, QEMU OVMF Secure Boot test harness, interactive USB flasher, non-destructive USB updaters, and verification suites.
 - `src/launchers/` — Cross-platform USB root launchers (Windows `.bat`/`.ps1`, Linux `.sh`, macOS `.command`).
 - `src/diagnostics/` — Zero-dependency Windows/Linux/macOS triage (`angel-diag`) and Live Rescue (`angel-rescue`) CLIs.
 - `src/live-overlay/` — Custom Live Rescue OS systemd services, desktop entries, GNOME dark-theme schema overrides, and shell banner.

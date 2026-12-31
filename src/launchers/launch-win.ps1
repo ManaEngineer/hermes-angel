@@ -28,12 +28,16 @@ $arch = switch -Regex ($rawArch) {
     default { "win-x64" }
 }
 
-$exe = Join-Path $angelDir "bin\$arch\app\hermes-light-canary.exe"
-if (-not (Test-Path $exe)) {
-    Write-Host "[Hermes Angel] ERROR: Could not find portable binary: $exe" -ForegroundColor Red
+$appDir = Join-Path $angelDir "bin\$arch\app"
+$exeItem = Get-ChildItem -Path $appDir -Filter "*.exe" -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match '^(hermes[- ]?light.*\.exe)$' } |
+    Select-Object -First 1
+if (-not $exeItem) {
+    Write-Host "[Hermes Angel] ERROR: Could not find Hermes Light executable in: $appDir" -ForegroundColor Red
     Read-Host "Press Enter to exit"
     exit 1
 }
+$exe = $exeItem.FullName
 
 $hermesHome = Join-Path $angelDir "data\hermes-home"
 $userData   = Join-Path $angelDir "data\user-data\$arch"
@@ -59,13 +63,16 @@ if ($SafeGpu) {
 $pathAdditions = New-Object System.Collections.Generic.List[string]
 if (Test-Path $diagBin) { $pathAdditions.Add($diagBin) }
 
-$gitRoot = Join-Path $userData "light-tools\git-2.56.1+1"
-if (Test-Path (Join-Path $gitRoot "cmd\git.exe")) {
+$lightTools = Join-Path $userData "light-tools"
+$gitRoot = Get-ChildItem -Path $lightTools -Directory -Filter "git-*" -ErrorAction SilentlyContinue |
+    Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
+if ($gitRoot -and (Test-Path (Join-Path $gitRoot "cmd\git.exe"))) {
     $pathAdditions.Add((Join-Path $gitRoot "cmd"))
     $pathAdditions.Add((Join-Path $gitRoot "usr\bin"))
 }
-$cuaRoot = Join-Path $userData "light-tools\cua-driver-0.82.1"
-if (Test-Path (Join-Path $cuaRoot "cua-driver.exe")) {
+$cuaRoot = Get-ChildItem -Path $lightTools -Directory -Filter "cua-driver-*" -ErrorAction SilentlyContinue |
+    Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
+if ($cuaRoot -and (Test-Path (Join-Path $cuaRoot "cua-driver.exe"))) {
     $pathAdditions.Add($cuaRoot)
 }
 $rgRoot = Join-Path $userData "light-ripgrep"

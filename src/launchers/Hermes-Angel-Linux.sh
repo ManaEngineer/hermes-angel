@@ -44,14 +44,14 @@ if [ -f "${ANGEL_DIR}/diagnostics/angel-rescue.sh" ]; then
   chmod +x "${BIN_TMP}/angel-rescue"
 fi
 
-# Stage pre-bundled cua-driver & ripgrep binaries into executable temp dir (exFAT safe)
-CUA_SRC="${ANGEL_DIR}/tools/${ARCH}/cua-driver-0.82.1/cua-driver"
-if [ -f "$CUA_SRC" ] && [ ! -x "${BIN_TMP}/cua-driver" ]; then
+# Stage pre-bundled cua-driver & ripgrep binaries into executable temp dir (exFAT safe; version-agnostic)
+CUA_SRC="$(find "${ANGEL_DIR}/tools/${ARCH}" -maxdepth 2 -type f -name 'cua-driver' 2>/dev/null | sort -r | head -n 1 || true)"
+if [ -n "$CUA_SRC" ] && { [ ! -x "${BIN_TMP}/cua-driver" ] || ! cmp -s "$CUA_SRC" "${BIN_TMP}/cua-driver"; }; then
   cp -f "$CUA_SRC" "${BIN_TMP}/cua-driver"
   chmod +x "${BIN_TMP}/cua-driver"
 fi
-RG_SRC="${ANGEL_DIR}/tools/${ARCH}/ripgrep-15.2.0/rg"
-if [ -f "$RG_SRC" ] && [ ! -x "${BIN_TMP}/rg" ]; then
+RG_SRC="$(find "${ANGEL_DIR}/tools/${ARCH}" -maxdepth 2 -type f -name 'rg' 2>/dev/null | sort -r | head -n 1 || true)"
+if [ -n "$RG_SRC" ] && { [ ! -x "${BIN_TMP}/rg" ] || ! cmp -s "$RG_SRC" "${BIN_TMP}/rg"; }; then
   cp -f "$RG_SRC" "${BIN_TMP}/rg"
   chmod +x "${BIN_TMP}/rg"
 fi

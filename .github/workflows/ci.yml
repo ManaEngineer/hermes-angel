@@ -61,9 +61,24 @@ jobs:
           print(f"[PASS] All {len(files)} POSIX scripts use LF endings.")
           PY
 
-      - name: Compile-check Python build scripts
+      - name: Compile-check Python build scripts & validate versions.json
         run: |
-          python3 -m py_compile scripts/download-assets.py scripts/build-portable.py scripts/generate-branding.py
+          python3 -m py_compile scripts/upstream_versions.py scripts/download-assets.py scripts/build-portable.py scripts/generate-branding.py
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          m = json.loads(Path("versions.json").read_text(encoding="utf-8"))
+          assert m["schema_version"] == 1
+          assert m["channel"] in ("canary", "stable")
+          for plat in ("win-x64", "win-arm64", "linux-x64", "linux-arm64", "mac-arm64"):
+              assert plat in m["hermes_light"]["assets"], f"missing {plat}"
+              assert plat in m["tools"]["cua_driver"]["artifacts"], f"missing cua {plat}"
+          for plat in ("win-x64", "linux-x64", "linux-arm64", "mac-arm64"):
+              assert plat in m["tools"]["ripgrep"]["artifacts"], f"missing rg {plat}"
+          for plat in ("win-x64", "win-arm64"):
+              assert plat in m["tools"]["git"]["artifacts"], f"missing git {plat}"
+          print(f"[PASS] versions.json valid ({m['hermes_light']['tag']}, channel={m['channel']})")
+          PY
           echo "[PASS] Python scripts compiled cleanly."
 
       - name: Parse-check PowerShell scripts

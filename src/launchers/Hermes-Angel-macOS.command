@@ -37,30 +37,43 @@ mkdir -p "$RUNTIME_TMP" "$BIN_TMP" "$APP_STAGE"
 cp -f "${ANGEL_DIR}/diagnostics/angel-diag.sh" "${BIN_TMP}/angel-diag"
 chmod +x "${BIN_TMP}/angel-diag"
 
-# Stage pre-bundled ripgrep & cua-driver (preserving .app bundle symlinks off exFAT)
-RG_TAR="${ANGEL_DIR}/tools/mac-arm64/ripgrep-15.2.0-aarch64-apple-darwin.tar.gz"
-if [ -f "$RG_TAR" ] && [ ! -x "${BIN_TMP}/rg" ]; then
+# Stage pre-bundled ripgrep & cua-driver (preserving .app bundle symlinks off exFAT; version-agnostic)
+RG_TAR="$(find "${ANGEL_DIR}/tools/mac-arm64" -maxdepth 1 -type f -name 'ripgrep-*-darwin.tar.gz' 2>/dev/null | sort -r | head -n 1 || true)"
+RG_STAMP="${RUNTIME_TMP}/.rg-src"
+if [ -n "$RG_TAR" ] && { [ ! -x "${BIN_TMP}/rg" ] || [ "$(cat "$RG_STAMP" 2>/dev/null || true)" != "$(basename "$RG_TAR")" ]; }; then
   tar -xzf "$RG_TAR" -C "$RUNTIME_TMP" --strip-components=1 --include='*/rg' 2>/dev/null || \
     tar -xzf "$RG_TAR" -C "$RUNTIME_TMP" --strip-components=1
-  [ -f "${RUNTIME_TMP}/rg" ] && mv -f "${RUNTIME_TMP}/rg" "${BIN_TMP}/rg" && chmod +x "${BIN_TMP}/rg"
+  if [ -f "${RUNTIME_TMP}/rg" ]; then
+    mv -f "${RUNTIME_TMP}/rg" "${BIN_TMP}/rg"
+    chmod +x "${BIN_TMP}/rg"
+    basename "$RG_TAR" > "$RG_STAMP"
+  fi
 fi
 
-CUA_TAR="${ANGEL_DIR}/tools/mac-arm64/cua-driver-rs-0.82.1-darwin-universal.tar.gz"
-CUA_STAGE="${RUNTIME_TMP}/cua-driver-0.82.1"
-if [ -f "$CUA_TAR" ] && [ ! -d "$CUA_STAGE" ]; then
+CUA_TAR="$(find "${ANGEL_DIR}/tools/mac-arm64" -maxdepth 1 -type f -name 'cua-driver-rs-*-darwin-universal.tar.gz' 2>/dev/null | sort -r | head -n 1 || true)"
+CUA_STAGE="${RUNTIME_TMP}/cua-driver"
+CUA_STAMP="${RUNTIME_TMP}/.cua-src"
+if [ -n "$CUA_TAR" ] && { [ ! -L "${BIN_TMP}/cua-driver" ] || [ "$(cat "$CUA_STAMP" 2>/dev/null || true)" != "$(basename "$CUA_TAR")" ]; }; then
+  rm -rf "$CUA_STAGE"
   mkdir -p "$CUA_STAGE"
   tar -xzf "$CUA_TAR" -C "$CUA_STAGE"
   if [ -d "${CUA_STAGE}/CuaDriver.app/Contents/MacOS" ]; then
     ln -sf "${CUA_STAGE}/CuaDriver.app/Contents/MacOS/cua-driver" "${BIN_TMP}/cua-driver"
+    basename "$CUA_TAR" > "$CUA_STAMP"
   fi
 fi
 
-# Extract signed macOS .app using ditto (preserves symlinks & signatures cleanly)
+# Extract signed macOS .app using ditto (auto-refreshes when USB zip is updated)
+ZIP_SIG="$(stat -f '%z:%m' "$ZIP_PATH" 2>/dev/null || wc -c < "$ZIP_PATH")"
+APP_STAMP="${RUNTIME_TMP}/.app-zip-sig"
 APP_BUNDLE="$(find "$APP_STAGE" -maxdepth 2 -name "*.app" -type d 2>/dev/null | head -n 1 || true)"
-if [ -z "$APP_BUNDLE" ]; then
+if [ -z "$APP_BUNDLE" ] || [ "$(cat "$APP_STAMP" 2>/dev/null || true)" != "$ZIP_SIG" ]; then
   echo "[Hermes Angel] Extracting signed Hermes Light macOS bundle into ${APP_STAGE} (~2s)..."
+  rm -rf "$APP_STAGE"
+  mkdir -p "$APP_STAGE"
   ditto -xk "$ZIP_PATH" "$APP_STAGE"
   APP_BUNDLE="$(find "$APP_STAGE" -maxdepth 2 -name "*.app" -type d | head -n 1)"
+  printf '%s\n' "$ZIP_SIG" > "$APP_STAMP"
 fi
 
 APP_EXEC="$(find "${APP_BUNDLE}/Contents/MacOS" -maxdepth 1 -type f -perm +111 | head -n 1)"

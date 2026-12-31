@@ -14,10 +14,24 @@
 #   - Repacks hybrid UEFI + Secure Boot + Legacy BIOS ISO using exact Ubuntu 24.04.5 El Torito metadata
 set -euo pipefail
 
-BASE_ISO="/work/cache/ubuntu-24.04.5.1-desktop-amd64.iso"
-APPIMAGE="/work/cache/HermesLight-1.1.2_canary.20261231T064742Z-linux-x86_64.AppImage"
-CUA_TAR="/work/cache/cua-driver-rs-0.82.1-linux-x86_64-binary.tar.gz"
-RG_TAR="/work/cache/ripgrep-15.2.0-x86_64-unknown-linux-musl.tar.gz"
+VERSIONS_FILE="${VERSIONS_FILE:-/work/versions.json}"
+eval "$(python3 - "$VERSIONS_FILE" <<'PYEOF'
+import json, shlex, sys
+m = json.load(open(sys.argv[1], encoding="utf-8"))
+vals = {
+    "BASE_ISO": "/work/cache/" + m["ubuntu_iso"]["filename"],
+    "APPIMAGE": "/work/cache/" + m["hermes_light"]["assets"]["linux-x64"]["filename"],
+    "CUA_TAR": "/work/cache/" + m["tools"]["cua_driver"]["artifacts"]["linux-x64"]["filename"],
+    "RG_TAR": "/work/cache/" + m["tools"]["ripgrep"]["artifacts"]["linux-x64"]["filename"],
+    "HERMES_TAG": m["hermes_light"]["tag"],
+    "HERMES_DISPLAY_VER": m["hermes_light"].get("display_version", m["hermes_light"]["version"]),
+    "CUA_VER": m["tools"]["cua_driver"]["version"],
+    "RG_VER": m["tools"]["ripgrep"]["version"],
+}
+for k, v in vals.items():
+    print(f"{k}={shlex.quote(v)}")
+PYEOF
+)"
 OUT_ISO="/work/build/Hermes-Angel-Live-x86_64.iso"
 
 WORK="/tmp/angel-iso-work"
@@ -55,18 +69,20 @@ mkdir -p "${LAYER_DIR}/opt/hermes-angel/hermes-light"
 mv "${APP_TMP}/squashfs-root"/* "${LAYER_DIR}/opt/hermes-angel/hermes-light/"
 chmod 0755 "${LAYER_DIR}/opt/hermes-angel/hermes-light/AppRun"
 
-echo "=== [3/7] Staging pinned cua-driver v0.82.1 & ripgrep v15.2.0 ==="
+echo "=== [3/7] Staging pinned cua-driver v${CUA_VER} & ripgrep v${RG_VER} ==="
 mkdir -p "${LAYER_DIR}/opt/hermes-angel/tools" "${LAYER_DIR}/usr/local/bin"
 tar -xzf "$CUA_TAR" -C "${WORK}"
 CUA_BIN="$(find "${WORK}" -maxdepth 3 -type f -name 'cua-driver' | head -n 1)"
 install -m 0755 "$CUA_BIN" "${LAYER_DIR}/opt/hermes-angel/tools/cua-driver"
 install -m 0755 "$CUA_BIN" "${LAYER_DIR}/usr/local/bin/cua-driver"
+printf '%s\n' "$CUA_VER" > "${LAYER_DIR}/opt/hermes-angel/tools/cua-driver.version"
 
 tar -xzf "$RG_TAR" -C "${WORK}"
 RG_BIN="$(find "${WORK}" -maxdepth 3 -type f -name 'rg' | head -n 1)"
 install -m 0755 "$RG_BIN" "${LAYER_DIR}/opt/hermes-angel/tools/rg"
 install -m 0755 "$RG_BIN" "${LAYER_DIR}/usr/local/bin/rg"
 cp -f "$RG_TAR" "${LAYER_DIR}/opt/hermes-angel/tools/ripgrep.tar.gz"
+printf '%s\n' "$RG_VER" > "${LAYER_DIR}/opt/hermes-angel/tools/ripgrep.version"
 
 echo "=== [4/7] Resolving & bundling curated Ubuntu 24.04 rescue packages ==="
 apt-get update -qq
@@ -174,8 +190,16 @@ for d in bin sbin lib lib64; do
 done
 
 echo "=== [5/7] Installing Hermes Angel overlay, branding, services & CLI helpers ==="
-# Copy static overlay tree
+# Copy static overlay tree & stamp dynamic release metadata from versions.json
 cp -a /work/src/live-overlay/. "${LAYER_DIR}/"
+cat > "${LAYER_DIR}/etc/hermes-angel-release" <<EOF
+HERMES_ANGEL_VERSION="1.0"
+HERMES_ANGEL_BASE="Ubuntu 24.04.5 LTS"
+HERMES_LIGHT_TAG="${HERMES_TAG}"
+HERMES_LIGHT_VERSION="${HERMES_DISPLAY_VER}"
+CUA_DRIVER_VERSION="${CUA_VER}"
+RIPGREP_VERSION="${RG_VER}"
+EOF
 
 # Normalize line endings ONLY on text scripts/configs/desktop files (NEVER touch ELF binaries!)
 for txt in \

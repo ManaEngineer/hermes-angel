@@ -28,10 +28,12 @@ mkdir -p "$USER_DATA" "$ANGEL_REPORTS_DIR"
 if [ ! -f "${USER_DATA}/secure-token-storage.json" ]; then
   printf '{"on":false,"migrated":true}\n' > "${USER_DATA}/secure-token-storage.json"
 fi
-if [ ! -x "${USER_DATA}/light-tools/cua-driver-0.82.1/cua-driver" ] && [ -x /opt/hermes-angel/tools/cua-driver ]; then
-  mkdir -p "${USER_DATA}/light-tools/cua-driver-0.82.1"
-  cp -f /opt/hermes-angel/tools/cua-driver "${USER_DATA}/light-tools/cua-driver-0.82.1/cua-driver"
-  chmod 0755 "${USER_DATA}/light-tools/cua-driver-0.82.1/cua-driver"
+CUA_VER="0.82.1"
+[ -f /opt/hermes-angel/tools/cua-driver.version ] && CUA_VER="$(cat /opt/hermes-angel/tools/cua-driver.version)"
+if [ ! -x "${USER_DATA}/light-tools/cua-driver-${CUA_VER}/cua-driver" ] && [ -x /opt/hermes-angel/tools/cua-driver ]; then
+  mkdir -p "${USER_DATA}/light-tools/cua-driver-${CUA_VER}"
+  cp -f /opt/hermes-angel/tools/cua-driver "${USER_DATA}/light-tools/cua-driver-${CUA_VER}/cua-driver"
+  chmod 0755 "${USER_DATA}/light-tools/cua-driver-${CUA_VER}/cua-driver"
 fi
 if [ ! -x "${USER_DATA}/light-ripgrep/rg" ] && [ -f /opt/hermes-angel/tools/ripgrep.tar.gz ] && [ -x /opt/hermes-angel/tools/rg ]; then
   mkdir -p "${USER_DATA}/light-ripgrep"
