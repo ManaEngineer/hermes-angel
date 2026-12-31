@@ -87,7 +87,7 @@ foreach ($topFile in @("launch-win.ps1", "manifest.json", "README.md")) {
     Copy-Item -Force (Join-Path $stageAngel $topFile) (Join-Path $usbAngel $topFile)
 }
 
-foreach ($dir in @("bin", "tools", "diagnostics", "skills", "Advanced")) {
+foreach ($dir in @("bin", "tools", "diagnostics", "skills", "Advanced", "vault")) {
     Write-Host "  -> Mirroring HermesAngel\$dir ..."
     Sync-Mirror (Join-Path $stageAngel $dir) (Join-Path $usbAngel $dir)
 }
@@ -116,7 +116,9 @@ foreach ($plat in @("win-x64", "win-arm64", "linux-x64", "linux-arm64")) {
 
 $m = Get-Content (Join-Path $usbAngel "manifest.json") -Raw | ConvertFrom-Json
 Write-Host "`n[OK] Portable USB ($usbRoot) updated cleanly to Hermes Light $($m.tag)!" -ForegroundColor Green
-if (Test-Path (Join-Path $usbAngel "data\hermes-home\gateway-connection-tokens.json")) {
+if (Test-Path (Join-Path $usbAngel "data\hermes-home\gateway-connection-tokens.json.vault")) {
+    Write-Host "[OK] Verified encrypted Hermes Cloud credential vault (.vault) preserved intact." -ForegroundColor Green
+} elseif (Test-Path (Join-Path $usbAngel "data\hermes-home\gateway-connection-tokens.json")) {
     Write-Host "[OK] Verified saved Hermes Cloud login preserved intact." -ForegroundColor Green
 }
 

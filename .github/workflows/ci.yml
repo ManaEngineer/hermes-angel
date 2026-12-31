@@ -25,6 +25,7 @@ jobs:
             src/launchers/Hermes-Angel-Linux.sh \
             src/launchers/Hermes-Angel-macOS.command \
             src/launchers/angel-diag-win.sh \
+            src/vault/vault.sh \
             src/live-overlay/usr/local/bin/hermes-angel \
             src/live-overlay/usr/local/bin/hermes-angel-session-start.sh \
             src/live-overlay/usr/local/sbin/hermes-angel-live-init.sh \
@@ -49,6 +50,7 @@ jobs:
               "src/launchers/Hermes-Angel-Linux.sh",
               "src/launchers/Hermes-Angel-macOS.command",
               "src/launchers/angel-diag-win.sh",
+              "src/vault/vault.sh",
               "src/live-overlay/usr/local/bin/hermes-angel",
               "src/live-overlay/usr/local/bin/hermes-angel-session-start.sh",
               "src/live-overlay/usr/local/sbin/hermes-angel-live-init.sh",

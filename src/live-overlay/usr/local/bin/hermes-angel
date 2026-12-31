@@ -1,56 +1,19 @@
 #!/usr/bin/env bash
 # Hermes Angel — Live Rescue OS Launcher for Nous Hermes Light
+# Supports shared USB HERMES_HOME, RAM-only passphrase-locked Credential Vault (/dev/shm),
+# GUI password prompt via zenity when launched from desktop, and --ephemeral zero-login mode.
 set -euo pipefail
 
 export HERMES_ANGEL_LIVE=1
-export ANGEL_MODE="live-rescue-x86_64"
 
-# Prefer shared USB HERMES_HOME if the HERMESANGEL exFAT partition is mounted read-write
-USB_HOME="/mnt/hermes-usb/HermesAngel/data/hermes-home"
-USB_REPORTS="/mnt/hermes-usb/HermesAngel/reports"
-LOCAL_HOME="/var/lib/hermes-angel/hermes-home"
-LOCAL_REPORTS="${HOME}/hermes-angel-reports"
-
-if [ -d "$USB_HOME" ] && [ -w "$USB_HOME" ]; then
-  export HERMES_HOME="$USB_HOME"
-  export ANGEL_USB_ROOT="/mnt/hermes-usb"
-  export ANGEL_REPORTS_DIR="$USB_REPORTS"
-else
-  mkdir -p "$LOCAL_HOME" "$LOCAL_REPORTS"
-  export HERMES_HOME="$LOCAL_HOME"
-  export ANGEL_REPORTS_DIR="$LOCAL_REPORTS"
-fi
-
-USER_DATA="/var/lib/hermes-angel/user-data"
-mkdir -p "$USER_DATA" "$ANGEL_REPORTS_DIR"
-
-# Ensure pre-staged cua-driver, ripgrep, and portable plain-token policy exist in userData
-if [ ! -f "${USER_DATA}/secure-token-storage.json" ]; then
-  printf '{"on":false,"migrated":true}\n' > "${USER_DATA}/secure-token-storage.json"
-fi
-CUA_VER="0.82.1"
-[ -f /opt/hermes-angel/tools/cua-driver.version ] && CUA_VER="$(cat /opt/hermes-angel/tools/cua-driver.version)"
-if [ ! -x "${USER_DATA}/light-tools/cua-driver-${CUA_VER}/cua-driver" ] && [ -x /opt/hermes-angel/tools/cua-driver ]; then
-  mkdir -p "${USER_DATA}/light-tools/cua-driver-${CUA_VER}"
-  cp -f /opt/hermes-angel/tools/cua-driver "${USER_DATA}/light-tools/cua-driver-${CUA_VER}/cua-driver"
-  chmod 0755 "${USER_DATA}/light-tools/cua-driver-${CUA_VER}/cua-driver"
-fi
-if [ ! -x "${USER_DATA}/light-ripgrep/rg" ] && [ -f /opt/hermes-angel/tools/ripgrep.tar.gz ] && [ -x /opt/hermes-angel/tools/rg ]; then
-  mkdir -p "${USER_DATA}/light-ripgrep"
-  cp -f /opt/hermes-angel/tools/ripgrep.tar.gz "${USER_DATA}/light-ripgrep/archive"
-  cp -f /opt/hermes-angel/tools/rg "${USER_DATA}/light-ripgrep/rg"
-  chmod 0555 "${USER_DATA}/light-ripgrep/rg"
-fi
-
-export HERMES_DESKTOP_USER_DATA_DIR="$USER_DATA"
-export HERMES_DESKTOP_TMPDIR="/tmp/hermes-angel-tmp"
-mkdir -p "$HERMES_DESKTOP_TMPDIR"
-
+EPHEMERAL=0
 EXTRA_ARGS=("--no-sandbox")
 for arg in "$@"; do
   if [ "$arg" = "--safe-gpu" ]; then
     export HERMES_DESKTOP_DISABLE_GPU=1
     EXTRA_ARGS+=("--disable-gpu")
+  elif [ "$arg" = "--ephemeral" ]; then
+    EPHEMERAL=1
   else
     EXTRA_ARGS+=("$arg")
   fi
@@ -62,4 +25,144 @@ if grep -qw "nomodeset" /proc/cmdline 2>/dev/null; then
   EXTRA_ARGS+=("--disable-gpu")
 fi
 
-exec /opt/hermes-angel/hermes-light/AppRun "${EXTRA_ARGS[@]}"
+# Prefer shared USB HERMES_HOME if the HERMESANGEL exFAT partition is mounted read-write
+USB_HOME="/mnt/hermes-usb/HermesAngel/data/hermes-home"
+USB_REPORTS="/mnt/hermes-usb/HermesAngel/reports"
+LOCAL_HOME="/var/lib/hermes-angel/hermes-home"
+LOCAL_REPORTS="${HOME}/hermes-angel-reports"
+
+if [ -d "$USB_HOME" ] && [ -w "$USB_HOME" ]; then
+  BASE_HOME="$USB_HOME"
+  export ANGEL_USB_ROOT="/mnt/hermes-usb"
+  export ANGEL_REPORTS_DIR="$USB_REPORTS"
+else
+  mkdir -p "$LOCAL_HOME" "$LOCAL_REPORTS"
+  BASE_HOME="$LOCAL_HOME"
+  export ANGEL_REPORTS_DIR="$LOCAL_REPORTS"
+fi
+
+BASE_USER_DATA="/var/lib/hermes-angel/user-data"
+mkdir -p "$BASE_USER_DATA" "$ANGEL_REPORTS_DIR"
+
+# Ensure pre-staged cua-driver, ripgrep, and portable plain-token policy exist in userData
+if [ ! -f "${BASE_USER_DATA}/secure-token-storage.json" ]; then
+  printf '{"on":false,"migrated":true}\n' > "${BASE_USER_DATA}/secure-token-storage.json"
+fi
+CUA_VER="0.82.1"
+[ -f /opt/hermes-angel/tools/cua-driver.version ] && CUA_VER="$(cat /opt/hermes-angel/tools/cua-driver.version)"
+if [ ! -x "${BASE_USER_DATA}/light-tools/cua-driver-${CUA_VER}/cua-driver" ] && [ -x /opt/hermes-angel/tools/cua-driver ]; then
+  mkdir -p "${BASE_USER_DATA}/light-tools/cua-driver-${CUA_VER}"
+  cp -f /opt/hermes-angel/tools/cua-driver "${BASE_USER_DATA}/light-tools/cua-driver-${CUA_VER}/cua-driver"
+  chmod 0755 "${BASE_USER_DATA}/light-tools/cua-driver-${CUA_VER}/cua-driver"
+fi
+if [ ! -x "${BASE_USER_DATA}/light-ripgrep/rg" ] && [ -f /opt/hermes-angel/tools/ripgrep.tar.gz ] && [ -x /opt/hermes-angel/tools/rg ]; then
+  mkdir -p "${BASE_USER_DATA}/light-ripgrep"
+  cp -f /opt/hermes-angel/tools/ripgrep.tar.gz "${BASE_USER_DATA}/light-ripgrep/archive"
+  cp -f /opt/hermes-angel/tools/rg "${BASE_USER_DATA}/light-ripgrep/rg"
+  chmod 0555 "${BASE_USER_DATA}/light-ripgrep/rg"
+fi
+
+SESSION_TMP=""
+VAULT_ACTIVE=0
+VAULT_PASS=""
+VAULT_FILE="${BASE_HOME}/gateway-connection-tokens.json.vault"
+VAULT_BIN="$(command -v angel-vault 2>/dev/null || echo /usr/local/bin/angel-vault)"
+INIT_TOK_HASH=""
+
+cleanup_session() {
+  if [ "$VAULT_ACTIVE" -eq 1 ] && [ -n "$SESSION_TMP" ]; then
+    local sess_tok="${SESSION_TMP}/hermes-home/gateway-connection-tokens.json"
+    if [ -f "$sess_tok" ]; then
+      local after_hash
+      after_hash="$(sha256sum "$sess_tok" 2>/dev/null | awk '{print $1}' || true)"
+      if [ -n "$after_hash" ] && [ "$after_hash" != "$INIT_TOK_HASH" ]; then
+        "$VAULT_BIN" encrypt --in "$sess_tok" --out "$VAULT_FILE" --pass-fd 3 3<<<"$VAULT_PASS" || true
+      fi
+      dd if=/dev/zero of="$sess_tok" bs=1 count="$(wc -c < "$sess_tok" 2>/dev/null || echo 0)" conv=notrunc 2>/dev/null || true
+      rm -f "$sess_tok"
+    fi
+    for cfg in gateway-connections.json ui-preferences.json; do
+      [ -f "${SESSION_TMP}/hermes-home/${cfg}" ] && cp -f "${SESSION_TMP}/hermes-home/${cfg}" "${BASE_HOME}/${cfg}" 2>/dev/null || true
+    done
+    VAULT_PASS=""
+  fi
+  if [ -n "$SESSION_TMP" ] && [ -d "$SESSION_TMP" ]; then
+    rm -rf "$SESSION_TMP"
+  fi
+}
+
+prompt_vault_pass() {
+  local attempt="$1"
+  if [ ! -t 0 ] && command -v zenity >/dev/null 2>&1 && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    zenity --password --title="Hermes Angel Credential Vault (Attempt ${attempt}/3)" 2>/dev/null || return 1
+    return 0
+  fi
+  local pw=""
+  read -r -s -p "Enter Hermes Angel vault passphrase (attempt ${attempt}/3): " pw </dev/tty
+  printf '\n' >/dev/tty
+  printf '%s' "$pw"
+}
+
+if [ "$EPHEMERAL" -eq 1 ]; then
+  umask 077
+  SESSION_TMP="$(mktemp -d /dev/shm/hermes-angel-ephem-XXXXXX)"
+  export HERMES_HOME="${SESSION_TMP}/hermes-home"
+  USER_DATA="${SESSION_TMP}/user-data"
+  export ANGEL_MODE="ephemeral-live-rescue-x86_64"
+  mkdir -p "$HERMES_HOME" "$USER_DATA"
+  printf '{"on":false,"migrated":true}\n' > "${USER_DATA}/secure-token-storage.json"
+  trap cleanup_session EXIT INT TERM
+elif [ -f "$VAULT_FILE" ] && [ -x "$VAULT_BIN" ]; then
+  umask 077
+  SESSION_TMP="$(mktemp -d /dev/shm/hermes-angel-vault-XXXXXX)"
+  export HERMES_HOME="${SESSION_TMP}/hermes-home"
+  USER_DATA="$BASE_USER_DATA"
+  export ANGEL_MODE="live-rescue-x86_64"
+  mkdir -p "$HERMES_HOME"
+  for cfg in gateway-connections.json ui-preferences.json; do
+    [ -f "${BASE_HOME}/${cfg}" ] && cp -f "${BASE_HOME}/${cfg}" "${HERMES_HOME}/${cfg}"
+  done
+  mkdir -p "${BASE_HOME}/logs" "${BASE_HOME}/desktop-plugins"
+  ln -s "${BASE_HOME}/logs" "${HERMES_HOME}/logs"
+  ln -s "${BASE_HOME}/desktop-plugins" "${HERMES_HOME}/desktop-plugins"
+  trap cleanup_session EXIT INT TERM
+
+  unlocked=0
+  for attempt in 1 2 3; do
+    VAULT_PASS="$(prompt_vault_pass "$attempt")" || { echo "[Hermes Angel] Vault unlock cancelled."; exit 1; }
+    set +e
+    "$VAULT_BIN" decrypt --in "$VAULT_FILE" --out "${HERMES_HOME}/gateway-connection-tokens.json" --pass-fd 3 3<<<"$VAULT_PASS"
+    rc=$?
+    set -e
+    if [ "$rc" -eq 0 ]; then
+      chmod 600 "${HERMES_HOME}/gateway-connection-tokens.json"
+      INIT_TOK_HASH="$(sha256sum "${HERMES_HOME}/gateway-connection-tokens.json" | awk '{print $1}')"
+      VAULT_ACTIVE=1
+      unlocked=1
+      break
+    elif [ "$rc" -eq 10 ]; then
+      if [ ! -t 0 ] && command -v zenity >/dev/null 2>&1; then
+        zenity --warning --title="Hermes Angel Vault" --text="Wrong passphrase (attempt ${attempt}/3)." 2>/dev/null || true
+      else
+        echo "Wrong passphrase (attempt ${attempt}/3)." >&2
+      fi
+    else
+      exit 1
+    fi
+  done
+  [ "$unlocked" -eq 1 ] || exit 1
+else
+  export HERMES_HOME="$BASE_HOME"
+  USER_DATA="$BASE_USER_DATA"
+  export ANGEL_MODE="live-rescue-x86_64"
+fi
+
+export HERMES_DESKTOP_USER_DATA_DIR="$USER_DATA"
+export HERMES_DESKTOP_TMPDIR="/tmp/hermes-angel-tmp"
+mkdir -p "$HERMES_DESKTOP_TMPDIR"
+
+if [ "$VAULT_ACTIVE" -eq 1 ] || [ "$EPHEMERAL" -eq 1 ]; then
+  /opt/hermes-angel/hermes-light/AppRun "${EXTRA_ARGS[@]}"
+else
+  exec /opt/hermes-angel/hermes-light/AppRun "${EXTRA_ARGS[@]}"
+fi

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Hermes Angel — Portable Linux Launcher for Nous Hermes Light
 # Handles exFAT noexec mounts, missing libfuse2, Ubuntu 24.04 AppArmor userns restrictions,
-# and pre-stages cua-driver, ripgrep, and angel-diag cleanly without installing onto the host.
+# passphrase-locked RAM-only Credential Vault, --ephemeral zero-login mode,
+# and pre-stages cua-driver, ripgrep, angel-diag, and angel-vault cleanly without host install.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,22 +27,40 @@ if [ ! -f "$APPIMAGE" ]; then
   exit 1
 fi
 
-HERMES_HOME_DIR="${ANGEL_DIR}/data/hermes-home"
-USER_DATA_DIR="${ANGEL_DIR}/data/user-data/${ARCH}"
+EPHEMERAL=0
+EXTRA_ARGS=("--no-sandbox")
+for arg in "$@"; do
+  if [ "$arg" = "--safe-gpu" ]; then
+    export HERMES_DESKTOP_DISABLE_GPU=1
+    EXTRA_ARGS+=("--disable-gpu")
+  elif [ "$arg" = "--ephemeral" ]; then
+    EPHEMERAL=1
+  else
+    EXTRA_ARGS+=("$arg")
+  fi
+done
+
+BASE_HERMES_HOME="${ANGEL_DIR}/data/hermes-home"
+BASE_USER_DATA="${ANGEL_DIR}/data/user-data/${ARCH}"
 REPORTS_DIR="${ANGEL_DIR}/reports"
-mkdir -p "$HERMES_HOME_DIR" "$USER_DATA_DIR" "$REPORTS_DIR"
+mkdir -p "$BASE_HERMES_HOME" "$BASE_USER_DATA" "$REPORTS_DIR"
 
 # Stage runtime executables into /tmp if USB is mounted noexec or exFAT lacks +x permissions
 RUNTIME_TMP="/tmp/hermes-angel-runtime-${UID:-0}"
 BIN_TMP="${RUNTIME_TMP}/bin"
 mkdir -p "$RUNTIME_TMP" "$BIN_TMP"
 
-# Stage diagnostic scripts with executable permissions
+# Stage diagnostic & vault scripts with executable permissions
 cp -f "${ANGEL_DIR}/diagnostics/angel-diag.sh" "${BIN_TMP}/angel-diag"
 chmod +x "${BIN_TMP}/angel-diag"
 if [ -f "${ANGEL_DIR}/diagnostics/angel-rescue.sh" ]; then
   cp -f "${ANGEL_DIR}/diagnostics/angel-rescue.sh" "${BIN_TMP}/angel-rescue"
   chmod +x "${BIN_TMP}/angel-rescue"
+fi
+VAULT_BIN="${BIN_TMP}/angel-vault"
+if [ -f "${ANGEL_DIR}/vault/vault.sh" ]; then
+  cp -f "${ANGEL_DIR}/vault/vault.sh" "$VAULT_BIN"
+  chmod +x "$VAULT_BIN"
 fi
 
 # Stage pre-bundled cua-driver & ripgrep binaries into executable temp dir (exFAT safe; version-agnostic)
@@ -73,24 +92,109 @@ if [ ! -e /dev/fuse ] || ! ldconfig -p 2>/dev/null | grep -q "libfuse.so.2"; the
   USE_EXTRACT=1
 fi
 
+# Prepare active HERMES_HOME & USER_DATA (Ephemeral vs RAM-only Vault vs Standard)
+SESSION_TMP=""
+VAULT_ACTIVE=0
+VAULT_PASS=""
+VAULT_FILE="${BASE_HERMES_HOME}/gateway-connection-tokens.json.vault"
+INIT_TOK_HASH=""
+
+RAM_BASE="/tmp"
+if [ -d /dev/shm ] && [ -w /dev/shm ]; then
+  RAM_BASE="/dev/shm"
+fi
+
+cleanup_session() {
+  if [ "$VAULT_ACTIVE" -eq 1 ] && [ -n "$SESSION_TMP" ]; then
+    local sess_tok="${SESSION_TMP}/hermes-home/gateway-connection-tokens.json"
+    if [ -f "$sess_tok" ]; then
+      local after_hash
+      after_hash="$(sha256sum "$sess_tok" 2>/dev/null | awk '{print $1}' || true)"
+      if [ -n "$after_hash" ] && [ "$after_hash" != "$INIT_TOK_HASH" ]; then
+        echo "[Hermes Angel Vault] Re-encrypting refreshed login back to USB vault..."
+        "$VAULT_BIN" encrypt --in "$sess_tok" --out "$VAULT_FILE" --pass-fd 3 3<<<"$VAULT_PASS" || true
+      fi
+      dd if=/dev/zero of="$sess_tok" bs=1 count="$(wc -c < "$sess_tok" 2>/dev/null || echo 0)" conv=notrunc 2>/dev/null || true
+      rm -f "$sess_tok"
+    fi
+    # Sync back non-secret config files to USB
+    for cfg in gateway-connections.json ui-preferences.json; do
+      [ -f "${SESSION_TMP}/hermes-home/${cfg}" ] && cp -f "${SESSION_TMP}/hermes-home/${cfg}" "${BASE_HERMES_HOME}/${cfg}" 2>/dev/null || true
+    done
+    VAULT_PASS=""
+    echo "[Hermes Angel Vault] RAM session wiped; encrypted vault remains locked on USB."
+  fi
+  if [ -n "$SESSION_TMP" ] && [ -d "$SESSION_TMP" ]; then
+    rm -rf "$SESSION_TMP"
+  fi
+}
+
+if [ "$EPHEMERAL" -eq 1 ]; then
+  umask 077
+  SESSION_TMP="$(mktemp -d "${RAM_BASE}/hermes-angel-ephem-XXXXXX")"
+  HERMES_HOME_DIR="${SESSION_TMP}/hermes-home"
+  USER_DATA_DIR="${SESSION_TMP}/user-data"
+  mkdir -p "$HERMES_HOME_DIR" "$USER_DATA_DIR"
+  printf '{"on":false,"migrated":true}\n' > "${USER_DATA_DIR}/secure-token-storage.json"
+  trap cleanup_session EXIT INT TERM
+elif [ -f "$VAULT_FILE" ] && [ -x "$VAULT_BIN" ]; then
+  umask 077
+  SESSION_TMP="$(mktemp -d "${RAM_BASE}/hermes-angel-vault-XXXXXX")"
+  HERMES_HOME_DIR="${SESSION_TMP}/hermes-home"
+  USER_DATA_DIR="$BASE_USER_DATA"
+  mkdir -p "$HERMES_HOME_DIR"
+  # Copy non-secret config & link logs/plugins; decrypted token lives ONLY in RAM (/dev/shm)
+  for cfg in gateway-connections.json ui-preferences.json; do
+    [ -f "${BASE_HERMES_HOME}/${cfg}" ] && cp -f "${BASE_HERMES_HOME}/${cfg}" "${HERMES_HOME_DIR}/${cfg}"
+  done
+  mkdir -p "${BASE_HERMES_HOME}/logs" "${BASE_HERMES_HOME}/desktop-plugins"
+  ln -s "${BASE_HERMES_HOME}/logs" "${HERMES_HOME_DIR}/logs"
+  ln -s "${BASE_HERMES_HOME}/desktop-plugins" "${HERMES_HOME_DIR}/desktop-plugins"
+  trap cleanup_session EXIT INT TERM
+
+  echo "====================================================="
+  echo "  HERMES ANGEL  |  Credential Vault Locked"
+  echo "====================================================="
+  unlocked=0
+  for attempt in 1 2 3; do
+    read -r -s -p "Enter vault passphrase (attempt ${attempt}/3): " VAULT_PASS </dev/tty
+    printf '\n' >/dev/tty
+    set +e
+    "$VAULT_BIN" decrypt --in "$VAULT_FILE" --out "${HERMES_HOME_DIR}/gateway-connection-tokens.json" --pass-fd 3 3<<<"$VAULT_PASS"
+    rc=$?
+    set -e
+    if [ "$rc" -eq 0 ]; then
+      chmod 600 "${HERMES_HOME_DIR}/gateway-connection-tokens.json"
+      INIT_TOK_HASH="$(sha256sum "${HERMES_HOME_DIR}/gateway-connection-tokens.json" | awk '{print $1}')"
+      VAULT_ACTIVE=1
+      unlocked=1
+      break
+    elif [ "$rc" -eq 10 ]; then
+      echo "  Wrong passphrase. Try again." >&2
+    else
+      echo "  Vault unlock error (code ${rc})." >&2
+      exit 1
+    fi
+  done
+  if [ "$unlocked" -ne 1 ]; then
+    echo "[Hermes Angel] Too many failed attempts. Tip: run with --ephemeral for no-login mode." >&2
+    exit 1
+  fi
+else
+  HERMES_HOME_DIR="$BASE_HERMES_HOME"
+  USER_DATA_DIR="$BASE_USER_DATA"
+fi
+
+EXTRA_ARGS+=("--user-data-dir=${USER_DATA_DIR}")
+
 export HERMES_HOME="$HERMES_HOME_DIR"
 export HERMES_DESKTOP_USER_DATA_DIR="$USER_DATA_DIR"
 export HERMES_DESKTOP_TMPDIR="${RUNTIME_TMP}/tmp"
 export ANGEL_USB_ROOT="$USB_ROOT"
 export ANGEL_REPORTS_DIR="$REPORTS_DIR"
-export ANGEL_MODE="portable-linux-${ARCH}"
+export ANGEL_MODE="$( [ "$EPHEMERAL" -eq 1 ] && echo "ephemeral-linux-${ARCH}" || echo "portable-linux-${ARCH}" )"
 export PATH="${BIN_TMP}:${PATH}"
 mkdir -p "$HERMES_DESKTOP_TMPDIR"
-
-EXTRA_ARGS=("--no-sandbox" "--user-data-dir=${USER_DATA_DIR}")
-for arg in "$@"; do
-  if [ "$arg" = "--safe-gpu" ]; then
-    export HERMES_DESKTOP_DISABLE_GPU=1
-    EXTRA_ARGS+=("--disable-gpu")
-  else
-    EXTRA_ARGS+=("$arg")
-  fi
-done
 
 echo "====================================================="
 echo "  HERMES ANGEL  |  Portable Nous Hermes Light (${ARCH})"
@@ -100,10 +204,19 @@ echo "  HERMES_HOME:  ${HERMES_HOME}"
 echo "  UserData:     ${HERMES_DESKTOP_USER_DATA_DIR}"
 echo "  Reports Dir:  ${ANGEL_REPORTS_DIR}"
 echo "  FUSE Mode:    $([ "$USE_EXTRACT" -eq 0 ] && echo 'Native FUSE2' || echo 'Extract-and-Run (FUSE-free)')"
+echo "  Vault Mode:   $([ "$EPHEMERAL" -eq 1 ] && echo 'EPHEMERAL (no saved login)' || { [ "$VAULT_ACTIVE" -eq 1 ] && echo "RAM-ONLY UNLOCKED (${RAM_BASE})" || echo 'Standard'; })"
 echo "-----------------------------------------------------"
 
-if [ "$USE_EXTRACT" -eq 1 ]; then
-  exec "$RUN_APPIMAGE" --appimage-extract-and-run "${EXTRA_ARGS[@]}"
+if [ "$VAULT_ACTIVE" -eq 1 ] || [ "$EPHEMERAL" -eq 1 ]; then
+  if [ "$USE_EXTRACT" -eq 1 ]; then
+    "$RUN_APPIMAGE" --appimage-extract-and-run "${EXTRA_ARGS[@]}"
+  else
+    "$RUN_APPIMAGE" "${EXTRA_ARGS[@]}"
+  fi
 else
-  exec "$RUN_APPIMAGE" "${EXTRA_ARGS[@]}"
+  if [ "$USE_EXTRACT" -eq 1 ]; then
+    exec "$RUN_APPIMAGE" --appimage-extract-and-run "${EXTRA_ARGS[@]}"
+  else
+    exec "$RUN_APPIMAGE" "${EXTRA_ARGS[@]}"
+  fi
 fi

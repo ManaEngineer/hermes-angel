@@ -18,6 +18,8 @@ Plug this USB stick into any running computer and launch:
 **Advanced Windows Tools** (inside `HermesAngel\Advanced\`):
 - `Launch-Admin.bat` — Elevated admin mode for `sfc`, `dism`, `chkdsk`, Event Log/Driver repair.
 - `Launch-SafeGPU.bat` — Disables GPU acceleration (`--disable-gpu`) for crash-prone display drivers.
+- `Launch-Ephemeral.bat` — Disposable **no-login** session (never unlocks or touches your saved credentials; also `--ephemeral` on Linux/macOS/Rescue OS).
+- `Manage-Vault.bat` — Lock your saved Hermes Cloud login at rest with a passphrase (**AES-256 + HMAC-SHA256 + PBKDF2**; `angel-vault` on Linux/macOS/Rescue OS). Auto-unlocks on launch and auto-relocks on exit!
 - `Run-Quick-Triage.bat` — Instant offline hardware/SMART/BSOD/EventLog/Network report saved to `HermesAngel\reports\`.
 
 ### First-Time Setup (Done Once, Works Everywhere!)

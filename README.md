@@ -20,7 +20,8 @@ USB Flash Drive (GPT, 16 GB+ recommended, 32 GB ideal)
 │   ├── Hermes-Angel-macOS.command        # macOS Apple Silicon — 1-click launcher
 │   ├── Hermes-Angel-Linux.sh             # Linux x64/ARM64 — 1-click launcher
 │   └── HermesAngel/
-│       ├── Advanced/                     # Launch-Admin.bat, Launch-SafeGPU.bat, Run-Quick-Triage.bat
+│       ├── Advanced/                     # Launch-Admin, Launch-SafeGPU, Launch-Ephemeral, Manage-Vault, Run-Quick-Triage
+│       ├── vault/                        # Cross-platform AES-256 Credential Vault (vault.ps1, vault.sh)
 │       ├── README.md                     # On-USB quick-start guide
 │       ├── bin/                          # Official Nous Hermes Light binaries (5 platforms)
 │       ├── data/hermes-home/             # Shared portable gateway connections & auth
@@ -38,7 +39,7 @@ USB Flash Drive (GPT, 16 GB+ recommended, 32 GB ideal)
 ## Key Features
 
 - **Zero Host Footprint:** Launchers pass both `--user-data-dir` and `HERMES_HOME` pointing to the USB drive so nothing is written to `%APPDATA%`, `%LOCALAPPDATA%`, or `~/.hermes` on the target computer.
-- **One Login, Every Machine:** Uses Hermes Light's portable plain-text token policy (`secure-token-storage.json`) in shared `HERMES_HOME` so signing into Nous Portal or a self-hosted Hermes gateway once carries across Windows, Linux, macOS, and the Live Rescue OS (see [SECURITY.md](SECURITY.md) for physical custody best practices).
+- **One Login, Every Machine — With Optional Passphrase Vault:** Uses Hermes Light's portable token policy (`secure-token-storage.json`) in shared `HERMES_HOME` so signing in once carries across Windows, Linux, macOS, and the Live Rescue OS. Run `HermesAngel\Advanced\Manage-Vault.bat` (or `angel-vault lock`) to lock your saved token at rest with cross-platform **AES-256 + HMAC-SHA256 + PBKDF2 (600k iterations)**, or launch `HermesAngel\Advanced\Launch-Ephemeral.bat` (`--ephemeral`) for a disposable zero-login session (see [SECURITY.md](SECURITY.md)).
 - **Instant Device Bridge (Zero Downloads):** Tracks Nous Hermes Light via a single [versions.json](versions.json) manifest (currently `canary.20261231T064742Z-v1.1.2`, which automatically declares the host computer to your remote agent and prompts with a one-click **Allow** card in chat on first use). Pre-stages the exact `pm/lock.json`-pinned **PortableGit**, **cua-driver**, and SHA-256-verified **ripgrep** for each platform.
 - **Built-In Triage & Rescue CLIs:**
   - `angel-diag` (Windows PowerShell + Linux/macOS Bash): Zero-dependency read-only collector for hardware, SMART/NVMe health, BSOD minidumps, Event Logs/journalctl, Device Manager errors, network/DNS, processes, and startup items -> saves Markdown + JSON reports.

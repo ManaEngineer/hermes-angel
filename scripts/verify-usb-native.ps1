@@ -75,7 +75,11 @@ foreach ($rel in @(
     "HermesAngel\README.md",
     "HermesAngel\Advanced\Launch-Admin.bat",
     "HermesAngel\Advanced\Launch-SafeGPU.bat",
+    "HermesAngel\Advanced\Launch-Ephemeral.bat",
+    "HermesAngel\Advanced\Manage-Vault.bat",
     "HermesAngel\Advanced\Run-Quick-Triage.bat",
+    "HermesAngel\vault\vault.ps1",
+    "HermesAngel\vault\vault.sh",
     "HermesAngel\bin\win-x64\app\resources\install-stamp.json",
     "HermesAngel\bin\linux-x64\HermesLight-x86_64.AppImage",
     "HermesAngel\bin\linux-arm64\HermesLight-arm64.AppImage",
@@ -108,7 +112,8 @@ foreach ($rel in @(
     "Hermes-Angel-macOS.command",
     "HermesAngel\diagnostics\angel-diag.sh",
     "HermesAngel\diagnostics\angel-rescue.sh",
-    "HermesAngel\diagnostics\bin-win\angel-diag"
+    "HermesAngel\diagnostics\bin-win\angel-diag",
+    "HermesAngel\vault\vault.sh"
 )) {
     $bytes = [System.IO.File]::ReadAllBytes((Join-Path $usb $rel))
     Check "LF line endings: $rel" (-not ($bytes -contains 13))

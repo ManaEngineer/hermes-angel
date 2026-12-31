@@ -309,8 +309,16 @@ def stage_common(manifest: dict) -> None:
     adv_dir.mkdir(parents=True, exist_ok=True)
     copy_crlf(SRC / "launchers" / "advanced" / "Launch-Admin.bat", adv_dir / "Launch-Admin.bat")
     copy_crlf(SRC / "launchers" / "advanced" / "Launch-SafeGPU.bat", adv_dir / "Launch-SafeGPU.bat")
+    copy_crlf(SRC / "launchers" / "advanced" / "Launch-Ephemeral.bat", adv_dir / "Launch-Ephemeral.bat")
+    copy_crlf(SRC / "launchers" / "advanced" / "Manage-Vault.bat", adv_dir / "Manage-Vault.bat")
     copy_crlf(SRC / "launchers" / "advanced" / "Run-Quick-Triage.bat", adv_dir / "Run-Quick-Triage.bat")
     shutil.copy2(SRC / "README-USB.md", ANGEL / "README.md")
+
+    # Cross-platform Credential Vault scripts
+    vault_dir = ANGEL / "vault"
+    vault_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(SRC / "vault" / "vault.ps1", vault_dir / "vault.ps1")
+    copy_lf(SRC / "vault" / "vault.sh", vault_dir / "vault.sh")
 
     # Internal launchers
     shutil.copy2(SRC / "launchers" / "launch-win.ps1", ANGEL / "launch-win.ps1")

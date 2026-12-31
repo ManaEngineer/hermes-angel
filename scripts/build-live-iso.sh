@@ -217,10 +217,11 @@ for txt in \
   [ -f "$txt" ] && sed -i 's/\r$//' "$txt"
 done
 
-# Install diagnostic & rescue scripts + troubleshooting skill
+# Install diagnostic, rescue & vault scripts + troubleshooting skill
 install -m 0755 /work/src/diagnostics/angel-diag.sh "${LAYER_DIR}/usr/local/bin/angel-diag"
 install -m 0755 /work/src/diagnostics/angel-rescue.sh "${LAYER_DIR}/usr/local/bin/angel-rescue"
-sed -i 's/\r$//' "${LAYER_DIR}/usr/local/bin/angel-diag" "${LAYER_DIR}/usr/local/bin/angel-rescue"
+install -m 0755 /work/src/vault/vault.sh "${LAYER_DIR}/usr/local/bin/angel-vault"
+sed -i 's/\r$//' "${LAYER_DIR}/usr/local/bin/angel-diag" "${LAYER_DIR}/usr/local/bin/angel-rescue" "${LAYER_DIR}/usr/local/bin/angel-vault"
 chmod 0755 "${LAYER_DIR}/usr/local/bin/hermes-angel" \
            "${LAYER_DIR}/usr/local/bin/hermes-angel-session-start.sh" \
            "${LAYER_DIR}/usr/local/sbin/hermes-angel-live-init.sh" \
