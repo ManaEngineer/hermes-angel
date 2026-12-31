@@ -1,0 +1,28 @@
+# Downloaded upstream binaries & base OS ISOs
+cache/
+
+# Generated artifacts, staged portable builds, raw partition images & ISOs
+build/
+*.iso
+*.img
+*.dat
+*.msix
+*.msixbundle
+*.AppImage
+*.7z.exe
+*.sfx
+
+# Logs & status files
+*.log
+*.status
+
+# Diagnostic reports (never commit machine telemetry!)
+reports/
+
+# Python & OS clutter
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+Thumbs.db
+Desktop.ini

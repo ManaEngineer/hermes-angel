@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Hermes Angel — Live Rescue OS Launcher for Nous Hermes Light
+set -euo pipefail
+
+export HERMES_ANGEL_LIVE=1
+export ANGEL_MODE="live-rescue-x86_64"
+
+# Prefer shared USB HERMES_HOME if the HERMESANGEL exFAT partition is mounted read-write
+USB_HOME="/mnt/hermes-usb/HermesAngel/data/hermes-home"
+USB_REPORTS="/mnt/hermes-usb/HermesAngel/reports"
+LOCAL_HOME="/var/lib/hermes-angel/hermes-home"
+LOCAL_REPORTS="${HOME}/hermes-angel-reports"
+
+if [ -d "$USB_HOME" ] && [ -w "$USB_HOME" ]; then
+  export HERMES_HOME="$USB_HOME"
+  export ANGEL_USB_ROOT="/mnt/hermes-usb"
+  export ANGEL_REPORTS_DIR="$USB_REPORTS"
+else
+  mkdir -p "$LOCAL_HOME" "$LOCAL_REPORTS"
+  export HERMES_HOME="$LOCAL_HOME"
+  export ANGEL_REPORTS_DIR="$LOCAL_REPORTS"
+fi
+
+USER_DATA="/var/lib/hermes-angel/user-data"
+mkdir -p "$USER_DATA" "$ANGEL_REPORTS_DIR"
+
+# Ensure pre-staged cua-driver, ripgrep, and portable plain-token policy exist in userData
+if [ ! -f "${USER_DATA}/secure-token-storage.json" ]; then
+  printf '{"on":false,"migrated":true}\n' > "${USER_DATA}/secure-token-storage.json"
+fi
+if [ ! -x "${USER_DATA}/light-tools/cua-driver-0.82.1/cua-driver" ] && [ -x /opt/hermes-angel/tools/cua-driver ]; then
+  mkdir -p "${USER_DATA}/light-tools/cua-driver-0.82.1"
+  cp -f /opt/hermes-angel/tools/cua-driver "${USER_DATA}/light-tools/cua-driver-0.82.1/cua-driver"
+  chmod 0755 "${USER_DATA}/light-tools/cua-driver-0.82.1/cua-driver"
+fi
+if [ ! -x "${USER_DATA}/light-ripgrep/rg" ] && [ -f /opt/hermes-angel/tools/ripgrep.tar.gz ] && [ -x /opt/hermes-angel/tools/rg ]; then
+  mkdir -p "${USER_DATA}/light-ripgrep"
+  cp -f /opt/hermes-angel/tools/ripgrep.tar.gz "${USER_DATA}/light-ripgrep/archive"
+  cp -f /opt/hermes-angel/tools/rg "${USER_DATA}/light-ripgrep/rg"
+  chmod 0555 "${USER_DATA}/light-ripgrep/rg"
+fi
+
+export HERMES_DESKTOP_USER_DATA_DIR="$USER_DATA"
+export HERMES_DESKTOP_TMPDIR="/tmp/hermes-angel-tmp"
+mkdir -p "$HERMES_DESKTOP_TMPDIR"
+
+EXTRA_ARGS=("--no-sandbox")
+for arg in "$@"; do
+  if [ "$arg" = "--safe-gpu" ]; then
+    export HERMES_DESKTOP_DISABLE_GPU=1
+    EXTRA_ARGS+=("--disable-gpu")
+  else
+    EXTRA_ARGS+=("$arg")
+  fi
+done
+
+# Auto-disable GPU in safe graphics (nomodeset) boot mode
+if grep -qw "nomodeset" /proc/cmdline 2>/dev/null; then
+  export HERMES_DESKTOP_DISABLE_GPU=1
+  EXTRA_ARGS+=("--disable-gpu")
+fi
+
+exec /opt/hermes-angel/hermes-light/AppRun "${EXTRA_ARGS[@]}"

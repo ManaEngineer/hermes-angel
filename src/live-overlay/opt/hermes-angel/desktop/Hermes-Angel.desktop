@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Hermes Angel (Nous Hermes Light)
+Comment=Launch Nous Hermes Light for Remote AI Computer Troubleshooting
+Exec=/usr/local/bin/hermes-angel
+Icon=/usr/share/icons/hicolor/256x256/apps/hermes-angel.png
+Terminal=false
+Categories=System;Utility;
+StartupNotify=true

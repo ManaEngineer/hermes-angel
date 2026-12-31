@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Run System Triage (angel-diag)
+Comment=Collect full hardware, SMART, network, and log diagnostics
+Exec=gnome-terminal --title="Hermes Angel — System Triage" -- bash -c "angel-diag; echo ''; echo 'Press Enter to keep terminal open...'; exec bash"
+Icon=utilities-system-monitor
+Terminal=false
+Categories=System;Utility;

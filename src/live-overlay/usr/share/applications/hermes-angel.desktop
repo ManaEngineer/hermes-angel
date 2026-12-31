@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Hermes Angel
+GenericName=AI Computer Troubleshooting Client
+Comment=Nous Hermes Light — Plug-and-Play Remote AI Troubleshooting
+Exec=/usr/local/bin/hermes-angel %U
+Icon=/usr/share/icons/hicolor/256x256/apps/hermes-angel.png
+Terminal=false
+Categories=System;Utility;Development;
+StartupNotify=true
+StartupWMClass=Hermes Light Canary

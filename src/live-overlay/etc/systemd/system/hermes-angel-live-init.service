@@ -1,0 +1,12 @@
+[Unit]
+Description=Hermes Angel Live Rescue OS Initialization & USB Bridge
+After=local-fs.target systemd-udevd.service
+Before=gdm.service display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hermes-angel-live-init.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

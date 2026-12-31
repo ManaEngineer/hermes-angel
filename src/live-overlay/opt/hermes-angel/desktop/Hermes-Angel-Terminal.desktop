@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Hermes Angel Terminal
+Comment=Open rescue shell with troubleshooting tools on PATH
+Exec=gnome-terminal --title="Hermes Angel Rescue Shell"
+Icon=utilities-terminal
+Terminal=false
+Categories=System;Utility;

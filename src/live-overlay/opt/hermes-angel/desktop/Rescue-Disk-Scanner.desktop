@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Rescue Disk Scanner (angel-rescue)
+Comment=Scan internal disks and check SMART / NVMe drive health
+Exec=gnome-terminal --title="Hermes Angel — Disk Rescue" -- bash -c "angel-rescue scan; echo ''; sudo angel-rescue health; echo ''; echo 'Tip: Run \"sudo angel-rescue mount-ro\" to safely mount internal OS partitions read-only.'; exec bash"
+Icon=drive-harddisk
+Terminal=false
+Categories=System;Utility;

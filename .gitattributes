@@ -1,0 +1,22 @@
+# Enforce clean cross-platform line endings so Windows clones never corrupt POSIX scripts
+* text=auto
+
+# POSIX shell scripts, macOS .command launchers, systemd units, GNOME desktop entries & schemas MUST be LF
+*.sh text eol=lf
+*.command text eol=lf
+*.py text eol=lf
+*.service text eol=lf
+*.desktop text eol=lf
+*.override text eol=lf
+Dockerfile* text eol=lf
+src/live-overlay/usr/local/bin/hermes-angel text eol=lf
+src/live-overlay/etc/hermes-angel-release text eol=lf
+
+# Windows batch launchers MUST be CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary files
+*.png binary
+*.ico binary
+*.jpg binary

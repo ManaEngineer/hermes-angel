@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint-and-validate:
+    name: Validate Scripts, Line Endings & Branding Builder
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check bash syntax on all POSIX scripts
+        run: |
+          set -euo pipefail
+          for f in \
+            scripts/build-live-iso.sh \
+            scripts/build-native-usb-images.sh \
+            scripts/test-qemu-uefi-boot.sh \
+            scripts/verify-linux-and-iso.sh \
+            src/diagnostics/angel-diag.sh \
+            src/diagnostics/angel-rescue.sh \
+            src/launchers/Launch-Hermes-Angel.sh \
+            src/launchers/Launch-Hermes-Angel.command \
+            src/launchers/angel-diag-win.sh \
+            src/live-overlay/usr/local/bin/hermes-angel \
+            src/live-overlay/usr/local/bin/hermes-angel-session-start.sh \
+            src/live-overlay/usr/local/sbin/hermes-angel-live-init.sh \
+            src/live-overlay/etc/profile.d/hermes-angel-banner.sh; do
+            bash -n "$f"
+            echo "[PASS] bash -n $f"
+          done
+
+      - name: Verify LF-only line endings on POSIX files
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+
+          files = [
+              "scripts/build-live-iso.sh",
+              "scripts/build-native-usb-images.sh",
+              "scripts/test-qemu-uefi-boot.sh",
+              "scripts/verify-linux-and-iso.sh",
+              "src/diagnostics/angel-diag.sh",
+              "src/diagnostics/angel-rescue.sh",
+              "src/launchers/Launch-Hermes-Angel.sh",
+              "src/launchers/Launch-Hermes-Angel.command",
+              "src/launchers/angel-diag-win.sh",
+              "src/live-overlay/usr/local/bin/hermes-angel",
+              "src/live-overlay/usr/local/bin/hermes-angel-session-start.sh",
+              "src/live-overlay/usr/local/sbin/hermes-angel-live-init.sh",
+              "src/live-overlay/etc/profile.d/hermes-angel-banner.sh",
+          ]
+          bad = [f for f in files if b"\r" in Path(f).read_bytes()]
+          if bad:
+              print("CRLF detected in POSIX files:", bad, file=sys.stderr)
+              sys.exit(1)
+          print(f"[PASS] All {len(files)} POSIX scripts use LF endings.")
+          PY
+
+      - name: Compile-check Python build scripts
+        run: |
+          python3 -m py_compile scripts/download-assets.py scripts/build-portable.py scripts/generate-branding.py
+          echo "[PASS] Python scripts compiled cleanly."
+
+      - name: Parse-check PowerShell scripts
+        shell: pwsh
+        run: |
+          $errs = 0
+          foreach ($f in (Get-ChildItem -Recurse -Filter "*.ps1")) {
+            $tokens = $null; $parseErrs = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$parseErrs)
+            if ($parseErrs.Count -gt 0) {
+              Write-Error "$($f.FullName): $($parseErrs | ForEach-Object Message)"
+              $errs++
+            } else {
+              Write-Host "[PASS] $($f.Name)"
+            }
+          }
+          if ($errs -gt 0) { exit 1 }
+
+      - name: Test branding artwork generation
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil fonts-dejavu-core >/dev/null
+          python3 scripts/generate-branding.py
+          test -s build/branding/hermes-angel-wallpaper.png
+          test -s build/branding/hermes-angel-icon.png
+          echo "[PASS] Branding PNGs generated cleanly."

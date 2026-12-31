@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Hermes Angel Session Setup
+Comment=Apply Hermes Angel Rescue desktop settings and launch Nous Hermes Light
+Exec=/usr/local/bin/hermes-angel-session-start.sh
+Terminal=false
+Hidden=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
