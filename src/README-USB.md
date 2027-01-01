@@ -1,5 +1,5 @@
 # HERMES ANGEL — Plug-and-Play Computer Troubleshooting USB
-Powered by **Nous Hermes Light** (`canary.20261231T064742Z-v1.1.2`) + **Ubuntu 24.04.5 LTS Live Rescue OS**
+Powered by **Nous Hermes Light** + **Ubuntu 24.04.5 LTS Live Rescue OS**
 
 Hermes Angel is a **standalone, direct-booting, Ventoy-free** plug-and-play USB toolkit with **two seamless modes**, **zero installation** on target PCs, and **shared saved gateway connections** across every platform.
 
@@ -40,13 +40,13 @@ No Ventoy needed — this USB boots **directly** (including **UEFI Secure Boot**
    - **Safe Graphics (`nomodeset`)** — for black screens or broken NVIDIA/AMD display drivers.
    - **Copy to RAM (`toram`)** — loads OS into RAM so you can unplug the USB after boot.
    - **Ephemeral (`nopersistent`)** — clean stateless boot.
-3. The desktop opens directly into **Hermes Angel** with **Nous Hermes Light** launching automatically, and mounts this `HERMES_ANGEL` drive at `/mnt/hermes-usb` so your saved gateway credentials and `reports/` sync seamlessly with Windows/Linux/macOS Mode 1!
+3. The desktop opens directly into **Hermes Angel** with **Nous Hermes Light** launching automatically, and mounts this `HERMESANGEL` drive at `/mnt/hermes-usb` so your saved gateway credentials and `reports/` sync seamlessly with Windows/Linux/macOS Mode 1!
 4. Built-in rescue tools ready immediately: `angel-diag`, `angel-rescue` (`scan`, `health`, `mount-ro`, `inspect-win`, `efi`), `smartctl`, `nvme`, `gparted`, `testdisk`, `ddrescue`, `chntpw`, `efibootmgr`, `gdisk`, `hdparm`, `sensors`, `memtester`, `stress-ng`, `nmap`, `mtr`, `iperf3`, `tcpdump`, `rg`, `cua-driver`.
 
 ---
 
 ## Native Partition Layout (Zero Ventoy)
-- **Partition 1 (`HERMESANGEL`, exFAT, visible):** Portable Host Mode (`Launch-Hermes-Angel.*`, `HermesAngel/`), shared `hermes-home/`, `reports/`, and ~15+ GB free space for backups.
+- **Partition 1 (`HERMESANGEL`, exFAT, visible):** Portable Host Mode (`Hermes-Angel-*`, `HermesAngel/`), shared `hermes-home/`, `reports/`, and ~15+ GB free space for backups.
 - **Partition 2 (`ANGEL_EFI`, FAT32 ESP, hidden):** Microsoft-signed Ubuntu 24.04.5 Secure Boot UEFI loader (`shimx64` + `grubx64`).
 - **Partition 3 (`ANGEL_LIVE`, ext4, hidden):** 4-layer Hermes Angel Rescue OS (`/casper/` + `/.disk/` + `/boot/grub/`).
 - **Partition 4 (`writable`, ext4, hidden):** Dedicated native Ubuntu `casper` persistence partition (~6 GB).

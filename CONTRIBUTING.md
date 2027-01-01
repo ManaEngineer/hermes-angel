@@ -29,7 +29,7 @@ bash scripts/build-all.sh --run-qemu-test
 
 On Windows, you can also verify a flashed USB stick non-destructively (preserving any saved login or encrypted vault):
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify-usb-native.ps1 -DiskNumber <N> -DriveLetter D
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify-usb-native.ps1 -DiskNumber <N> -UsbDrive D:
 ```
 
 ## Pull Requests
