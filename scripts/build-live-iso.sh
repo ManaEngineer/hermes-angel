@@ -14,6 +14,12 @@
 #   - Repacks hybrid UEFI + Secure Boot + Legacy BIOS ISO using exact Ubuntu 24.04.5 El Torito metadata
 set -euo pipefail
 
+ARCH="$(dpkg --print-architecture 2>/dev/null || uname -m)"
+if [ "$ARCH" != "amd64" ]; then
+  echo "FATAL: build-live-iso.sh must run in a linux/amd64 container (got '${ARCH}'). Build/run Docker with --platform=linux/amd64." >&2
+  exit 1
+fi
+
 VERSIONS_FILE="${VERSIONS_FILE:-/work/versions.json}"
 eval "$(python3 - "$VERSIONS_FILE" <<'PYEOF'
 import json, shlex, sys
@@ -70,15 +76,23 @@ mv "${APP_TMP}/squashfs-root"/* "${LAYER_DIR}/opt/hermes-angel/hermes-light/"
 chmod 0755 "${LAYER_DIR}/opt/hermes-angel/hermes-light/AppRun"
 
 echo "=== [3/7] Staging pinned cua-driver v${CUA_VER} & ripgrep v${RG_VER} ==="
-mkdir -p "${LAYER_DIR}/opt/hermes-angel/tools" "${LAYER_DIR}/usr/local/bin"
-tar -xzf "$CUA_TAR" -C "${WORK}"
-CUA_BIN="$(find "${WORK}" -maxdepth 3 -type f -name 'cua-driver' | head -n 1)"
+mkdir -p "${LAYER_DIR}/opt/hermes-angel/tools" "${LAYER_DIR}/usr/local/bin" "${WORK}/cua" "${WORK}/rg"
+tar -xzf "$CUA_TAR" -C "${WORK}/cua"
+CUA_BIN="$(find "${WORK}/cua" -maxdepth 4 -type f -name 'cua-driver' | head -n 1)"
+if [ -z "$CUA_BIN" ] || [ ! -f "$CUA_BIN" ]; then
+  echo "FATAL: Could not find cua-driver binary inside ${CUA_TAR}" >&2
+  exit 1
+fi
 install -m 0755 "$CUA_BIN" "${LAYER_DIR}/opt/hermes-angel/tools/cua-driver"
 install -m 0755 "$CUA_BIN" "${LAYER_DIR}/usr/local/bin/cua-driver"
 printf '%s\n' "$CUA_VER" > "${LAYER_DIR}/opt/hermes-angel/tools/cua-driver.version"
 
-tar -xzf "$RG_TAR" -C "${WORK}"
-RG_BIN="$(find "${WORK}" -maxdepth 3 -type f -name 'rg' | head -n 1)"
+tar -xzf "$RG_TAR" -C "${WORK}/rg"
+RG_BIN="$(find "${WORK}/rg" -maxdepth 4 -type f -name 'rg' | head -n 1)"
+if [ -z "$RG_BIN" ] || [ ! -f "$RG_BIN" ]; then
+  echo "FATAL: Could not find rg binary inside ${RG_TAR}" >&2
+  exit 1
+fi
 install -m 0755 "$RG_BIN" "${LAYER_DIR}/opt/hermes-angel/tools/rg"
 install -m 0755 "$RG_BIN" "${LAYER_DIR}/usr/local/bin/rg"
 cp -f "$RG_TAR" "${LAYER_DIR}/opt/hermes-angel/tools/ripgrep.tar.gz"
@@ -152,7 +166,7 @@ res = subprocess.run(
 )
 needed = set(wanted)
 for line in res.stdout.splitlines():
-    m = re.match(r"^\s*(?:PreDepends|Depends):\s*([a-z0-9][a-z0-9+.-]+)", line)
+    m = re.match(r"^\s*\|?(?:PreDepends|Depends):\s*([a-z0-9][a-z0-9+.-]+)", line)
     if m:
         pkg = m.group(1).split(":")[0]
         if pkg not in installed:
@@ -172,11 +186,20 @@ while IFS= read -r pkg; do
 done < /tmp/angel-iso-work/pkg-list.txt
 
 DEB_COUNT="$(ls -1 "${DEB_DIR}"/*.deb 2>/dev/null | wc -l)"
+if [ "$DEB_COUNT" -eq 0 ]; then
+  echo "FATAL: Downloaded 0 .deb packages for Rescue OS!" >&2
+  exit 1
+fi
 echo "[pkgs] Downloaded ${DEB_COUNT} .deb archives; extracting into angel layer..."
 for deb in "${DEB_DIR}"/*.deb; do
   [ -f "$deb" ] || continue
   dpkg-deb -x "$deb" "$LAYER_DIR"
 done
+
+# dpkg-deb -x skips postinst update-alternatives; wire traceroute -> traceroute.db
+if [ -f "${LAYER_DIR}/usr/bin/traceroute.db" ] && [ ! -e "${LAYER_DIR}/usr/bin/traceroute" ]; then
+  ln -sf traceroute.db "${LAYER_DIR}/usr/bin/traceroute"
+fi
 
 # CRITICAL (Ubuntu 24.04 usr-merge): relocate any legacy /bin, /sbin, /lib, /lib64 files into /usr/*
 # and remove top-level directories so the overlay layer NEVER shadows minimal.squashfs usr-merge symlinks!
@@ -190,8 +213,15 @@ for d in bin sbin lib lib64; do
 done
 
 echo "=== [5/7] Installing Hermes Angel overlay, branding, services & CLI helpers ==="
-# Copy static overlay tree & stamp dynamic release metadata from versions.json
-cp -a /work/src/live-overlay/. "${LAYER_DIR}/"
+# Stage static overlay with sanitized permissions (Windows Docker bind mounts expose 0777!)
+OVERLAY_STAGE="${WORK}/overlay-stage"
+rm -rf "$OVERLAY_STAGE"
+mkdir -p "$OVERLAY_STAGE"
+cp -r --no-preserve=mode,ownership /work/src/live-overlay/. "${OVERLAY_STAGE}/"
+find "$OVERLAY_STAGE" -type d -exec chmod 0755 {} +
+find "$OVERLAY_STAGE" -type f -exec chmod 0644 {} +
+cp -r --no-preserve=ownership "${OVERLAY_STAGE}/." "${LAYER_DIR}/"
+chmod 0755 "${LAYER_DIR}"
 cat > "${LAYER_DIR}/etc/hermes-angel-release" <<EOF
 HERMES_ANGEL_VERSION="1.0"
 HERMES_ANGEL_BASE="Ubuntu 24.04.5 LTS"
@@ -200,6 +230,7 @@ HERMES_LIGHT_VERSION="${HERMES_DISPLAY_VER}"
 CUA_DRIVER_VERSION="${CUA_VER}"
 RIPGREP_VERSION="${RG_VER}"
 EOF
+chmod 0644 "${LAYER_DIR}/etc/hermes-angel-release"
 
 # Normalize line endings ONLY on text scripts/configs/desktop files (NEVER touch ELF binaries!)
 for txt in \
@@ -228,13 +259,13 @@ chmod 0755 "${LAYER_DIR}/usr/local/bin/hermes-angel" \
            "${LAYER_DIR}/opt/hermes-angel/desktop/"*.desktop
 
 mkdir -p "${LAYER_DIR}/usr/local/share/hermes-angel"
-cp -f /work/src/skills/hermes-angel-troubleshooter/SKILL.md "${LAYER_DIR}/usr/local/share/hermes-angel/SKILL.md"
-cp -f /work/src/README-USB.md "${LAYER_DIR}/usr/local/share/hermes-angel/README.md"
+install -m 0644 /work/src/skills/hermes-angel-troubleshooter/SKILL.md "${LAYER_DIR}/usr/local/share/hermes-angel/SKILL.md"
+install -m 0644 /work/src/README-USB.md "${LAYER_DIR}/usr/local/share/hermes-angel/README.md"
 
 # Install wallpaper & app icon
 mkdir -p "${LAYER_DIR}/usr/share/backgrounds" "${LAYER_DIR}/usr/share/icons/hicolor/256x256/apps"
-cp -f /work/build/branding/hermes-angel-wallpaper.png "${LAYER_DIR}/usr/share/backgrounds/hermes-angel-wallpaper.png"
-cp -f /work/build/branding/hermes-angel-icon.png "${LAYER_DIR}/usr/share/icons/hicolor/256x256/apps/hermes-angel.png"
+install -m 0644 /work/build/branding/hermes-angel-wallpaper.png "${LAYER_DIR}/usr/share/backgrounds/hermes-angel-wallpaper.png"
+install -m 0644 /work/build/branding/hermes-angel-icon.png "${LAYER_DIR}/usr/share/icons/hicolor/256x256/apps/hermes-angel.png"
 
 # Enable hermes-angel-live-init.service on boot & mask Ubuntu installer + slow boot md5check
 mkdir -p "${LAYER_DIR}/etc/systemd/system/multi-user.target.wants" "${LAYER_DIR}/etc/systemd/user"
@@ -246,6 +277,7 @@ ln -sf /dev/null "${LAYER_DIR}/etc/systemd/system/casper-md5check.service"
 
 # Set hostname to hermes-angel
 echo "hermes-angel" > "${LAYER_DIR}/etc/hostname"
+chmod 0644 "${LAYER_DIR}/etc/hostname"
 
 # Safety guard: assert usr-merge symlinks in minimal.squashfs cannot be shadowed
 for d in bin sbin lib lib64; do
@@ -255,9 +287,17 @@ for d in bin sbin lib lib64; do
   fi
 done
 
+# Safety guard: ensure zero world-writable (o+w) files or dirs leaked into overlay layer
+WORLD_WRITABLE="$(find "${LAYER_DIR}" ! -type l -perm -0002 | head -n 10 || true)"
+if [ -n "$WORLD_WRITABLE" ]; then
+  echo "FATAL: World-writable paths found in angel overlay layer:" >&2
+  printf '%s\n' "$WORLD_WRITABLE" >&2
+  exit 1
+fi
+
 echo "=== [6/7] Compressing minimal.standard.live.angel.squashfs (zstd) ==="
 mksquashfs "$LAYER_DIR" "${ISO_DIR}/casper/minimal.standard.live.angel.squashfs" \
-  -comp zstd -Xcompression-level 15 -noappend -processors "$(nproc)"
+  -comp zstd -Xcompression-level 15 -all-root -noappend -processors "$(nproc)"
 du -sh "${LAYER_DIR}" "${ISO_DIR}/casper/minimal.standard.live.angel.squashfs"
 
 # Write custom Hermes Angel GRUB boot menus (both normal and loopback/Ventoy)
@@ -272,22 +312,22 @@ set menu_color_highlight=black/light-gray
 
 menuentry "Hermes Angel Rescue OS (Persistent)" {
 	set gfxpayload=keep
-	linux	/casper/vmlinuz layerfs-path=minimal.standard.live.angel.squashfs persistent quiet splash ---
+	linux	/casper/vmlinuz layerfs-path=minimal.standard.live.angel.squashfs persistent username=ubuntu hostname=hermes-angel quiet splash ---
 	initrd	/casper/initrd
 }
 menuentry "Hermes Angel Rescue OS (Safe Graphics - nomodeset)" {
 	set gfxpayload=keep
-	linux	/casper/vmlinuz layerfs-path=minimal.standard.live.angel.squashfs persistent nomodeset ---
+	linux	/casper/vmlinuz layerfs-path=minimal.standard.live.angel.squashfs persistent username=ubuntu hostname=hermes-angel nomodeset ---
 	initrd	/casper/initrd
 }
 menuentry "Hermes Angel Rescue OS (Copy to RAM - Unplug USB after boot)" {
 	set gfxpayload=keep
-	linux	/casper/vmlinuz layerfs-path=minimal.standard.live.angel.squashfs toram nopersistent quiet splash ---
+	linux	/casper/vmlinuz layerfs-path=minimal.standard.live.angel.squashfs toram nopersistent username=ubuntu hostname=hermes-angel quiet splash ---
 	initrd	/casper/initrd
 }
 menuentry "Hermes Angel Rescue OS (Ephemeral / No Persistence)" {
 	set gfxpayload=keep
-	linux	/casper/vmlinuz layerfs-path=minimal.standard.live.angel.squashfs nopersistent quiet splash ---
+	linux	/casper/vmlinuz layerfs-path=minimal.standard.live.angel.squashfs nopersistent username=ubuntu hostname=hermes-angel quiet splash ---
 	initrd	/casper/initrd
 }
 grub_platform
@@ -308,22 +348,22 @@ set default=0
 
 menuentry "Hermes Angel Rescue OS (Persistent)" {
 	set gfxpayload=keep
-	linux	/casper/vmlinuz layerfs-path=minimal.standard.live.angel.squashfs persistent iso-scan/filename=${iso_path} quiet splash ---
+	linux	/casper/vmlinuz layerfs-path=minimal.standard.live.angel.squashfs persistent username=ubuntu hostname=hermes-angel iso-scan/filename=${iso_path} quiet splash ---
 	initrd	/casper/initrd
 }
 menuentry "Hermes Angel Rescue OS (Safe Graphics - nomodeset)" {
 	set gfxpayload=keep
-	linux	/casper/vmlinuz layerfs-path=minimal.standard.live.angel.squashfs persistent nomodeset iso-scan/filename=${iso_path} ---
+	linux	/casper/vmlinuz layerfs-path=minimal.standard.live.angel.squashfs persistent username=ubuntu hostname=hermes-angel nomodeset iso-scan/filename=${iso_path} ---
 	initrd	/casper/initrd
 }
 menuentry "Hermes Angel Rescue OS (Copy to RAM - Unplug USB after boot)" {
 	set gfxpayload=keep
-	linux	/casper/vmlinuz layerfs-path=minimal.standard.live.angel.squashfs toram nopersistent iso-scan/filename=${iso_path} quiet splash ---
+	linux	/casper/vmlinuz layerfs-path=minimal.standard.live.angel.squashfs toram nopersistent username=ubuntu hostname=hermes-angel iso-scan/filename=${iso_path} quiet splash ---
 	initrd	/casper/initrd
 }
 menuentry "Hermes Angel Rescue OS (Ephemeral / No Persistence)" {
 	set gfxpayload=keep
-	linux	/casper/vmlinuz layerfs-path=minimal.standard.live.angel.squashfs nopersistent iso-scan/filename=${iso_path} quiet splash ---
+	linux	/casper/vmlinuz layerfs-path=minimal.standard.live.angel.squashfs nopersistent username=ubuntu hostname=hermes-angel iso-scan/filename=${iso_path} quiet splash ---
 	initrd	/casper/initrd
 }
 EOF
@@ -331,8 +371,17 @@ EOF
 echo "Ubuntu 24.04.5 LTS - Hermes Angel Rescue OS 1.0 (Nous Hermes Light) - amd64" > "${ISO_DIR}/.disk/info"
 
 echo "=== [7/7] Repacking hybrid UEFI + Secure Boot + BIOS ISO with xorriso ==="
-# Extract exact EFI System Partition image directly from official Ubuntu 24.04.5 ISO
-dd if="$BASE_ISO" bs=512 skip=12196856 count=10160 of="${WORK}/efi.img" status=none
+# Dynamically locate & extract the EFI System Partition (EF00) from the base Ubuntu ISO
+read -r EFI_START EFI_COUNT < <(
+  sgdisk -p "$BASE_ISO" 2>/dev/null | awk '$6 == "EF00" { print $2, ($3 - $2 + 1); exit }'
+)
+if [ -z "${EFI_START:-}" ] || [ -z "${EFI_COUNT:-}" ]; then
+  echo "FATAL: Could not locate EF00 EFI System Partition in ${BASE_ISO}" >&2
+  exit 1
+fi
+echo "[efi] Extracting EF00 partition (start=${EFI_START}, sectors=${EFI_COUNT})..."
+dd if="$BASE_ISO" bs=512 skip="$EFI_START" count="$EFI_COUNT" of="${WORK}/efi.img" status=none
+mdir -i "${WORK}/efi.img" ::/EFI/BOOT >/dev/null || { echo "FATAL: Extracted efi.img has no /EFI/BOOT directory!" >&2; exit 1; }
 
 TMP_ISO="${WORK}/Hermes-Angel-Live-x86_64.iso"
 xorriso -as mkisofs \

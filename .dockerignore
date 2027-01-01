@@ -1,0 +1,3 @@
+# Dockerfile.iso-builder uses no COPY/ADD instructions; ignore entire host tree so
+# docker build never scans or streams multi-GB cache/ or build/ directories.
+*

@@ -26,6 +26,7 @@ truncate -s 5060M "$DISK"
 parted -s "$DISK" \
   mklabel gpt \
   mkpart HERMES_ANGEL 1MiB 65MiB \
+  set 1 msftdata on \
   mkpart ANGEL_EFI fat32 65MiB 193MiB \
   set 2 esp on \
   mkpart ANGEL_LIVE ext4 193MiB 4545MiB \
@@ -95,7 +96,8 @@ markers = {
     "casper": False,
     "systemd": False,
     "usb_bridge": False,
-    "done": False,
+    "init_finished": False,
+    "init_failed": False,
 }
 try:
     while time.time() < deadline:
@@ -116,10 +118,15 @@ try:
             if not markers["usb_bridge"] and "Mounted shared USB partition" in txt:
                 markers["usb_bridge"] = True
                 print("  [PASS] hermes-angel-live-init mounted HERMESANGEL exFAT at /mnt/hermes-usb!", flush=True)
-            if ("Finished hermes-angel-live-init.service" in txt or "hermes-angel-live-init" in txt) and (markers["usb_bridge"] or "Reached target multi-user.target" in txt or "login:" in txt):
-                markers["done"] = True
-                print("  [PASS] hermes-angel-live-init.service completed cleanly!", flush=True)
+            if "Failed to start hermes-angel-live-init" in txt or "hermes-angel-live-init.service: Failed" in txt:
+                markers["init_failed"] = True
+                print("  [FAIL] hermes-angel-live-init.service FAILED during boot!", flush=True)
                 break
+            if "Finished hermes-angel-live-init.service" in txt:
+                markers["init_finished"] = True
+                if markers["usb_bridge"]:
+                    print("  [PASS] hermes-angel-live-init.service completed cleanly with USB bridge active!", flush=True)
+                    break
             if "end Kernel panic" in txt or "(initramfs)" in txt:
                 print("  [FAIL] Kernel panic or initramfs drop detected — stopping early!", flush=True)
                 break
@@ -144,10 +151,13 @@ for line in lines[max(0, cut - 80):cut + 5]:
 if not (markers["kernel"] and markers["casper"] and markers["systemd"]):
     print("\nFAIL: Boot did not reach systemd!", file=sys.stderr)
     sys.exit(1)
-if not markers["usb_bridge"] and "hermes-angel-live-init" not in txt:
-    print("\nWARN: USB bridge marker not seen before timeout; inspecting key lines...")
+if markers["init_failed"]:
+    print("\nFAIL: hermes-angel-live-init.service failed!", file=sys.stderr)
+    sys.exit(1)
+if not (markers["init_finished"] and markers["usb_bridge"]):
+    print("\nFAIL: hermes-angel-live-init.service did not finish with USB bridge active before timeout; inspecting key lines...", file=sys.stderr)
     for line in txt.splitlines():
-        if any(k in line.lower() for k in ("hermes", "angel", "casper", "writable", "exfat", "error", "panic")):
+        if any(k in line.lower() for k in ("hermes", "angel", "casper", "writable", "exfat", "error", "panic", "fail")):
             print("  >", line)
     sys.exit(1)
 print("\n=== REAL UEFI SECURE BOOT LIVE VERIFICATION PASSED 100%! ===")

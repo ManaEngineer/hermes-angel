@@ -12,15 +12,15 @@ Plug this USB stick into any running computer and launch:
 | OS | What to Run | Notes |
 |---|---|---|
 | **Windows 10/11 (x64 & ARM64)** | Double-click `Hermes-Angel-Windows.bat` | Auto-detects x64/ARM64. Zero host footprint (`--user-data-dir`). Pre-staged Git Bash, `cua-driver`, `ripgrep`, and `angel-diag`. |
-| **macOS (Apple Silicon)** | Double-click `Hermes-Angel-macOS.command` | Extracts signed `.app` cleanly to `/tmp` while keeping all config/state on USB. |
-| **Linux (x64 & ARM64)** | Run `./Hermes-Angel-Linux.sh` | Handles `noexec` USB mounts, missing `libfuse2`, and AppArmor sandbox automatically. |
+| **macOS (Apple Silicon)** | Double-click `Hermes-Angel-macOS.command` | Extracts signed `.app` cleanly to a private host temp dir while keeping all config/state on USB. |
+| **Linux (x64 & ARM64)** | Run `bash Hermes-Angel-Linux.sh` | Handles `noexec` USB mounts, missing `libfuse2`, and AppArmor sandbox automatically. |
 
 **Advanced Windows Tools** (inside `HermesAngel\Advanced\`):
 - `Launch-Admin.bat` — Elevated admin mode for `sfc`, `dism`, `chkdsk`, Event Log/Driver repair.
 - `Launch-SafeGPU.bat` — Disables GPU acceleration (`--disable-gpu`) for crash-prone display drivers.
 - `Launch-Ephemeral.bat` — Disposable **no-login** session (never unlocks or touches your saved credentials; also `--ephemeral` on Linux/macOS/Rescue OS).
-- `Manage-Vault.bat` — Lock your saved Hermes Cloud login at rest with a passphrase (**AES-256 + HMAC-SHA256 + PBKDF2**; `angel-vault` on Linux/macOS/Rescue OS). Auto-unlocks on launch and auto-relocks on exit!
-- `Run-Quick-Triage.bat` — Instant offline hardware/SMART/BSOD/EventLog/Network report saved to `HermesAngel\reports\`.
+- `Manage-Vault.bat` — Lock your saved Hermes Cloud login at rest with a passphrase (**AES-256 + HMAC-SHA256 + PBKDF2**; `bash HermesAngel/vault/vault.sh` on Portable Linux/macOS, `angel-vault` in Live Rescue OS). Auto-unlocks on launch and auto-relocks on exit!
+- `Run-Quick-Triage.bat` — Instant offline hardware/SMART/BSOD/EventLog/Network report saved to `HermesAngel\reports\` (Markdown + JSON on Windows; Markdown on Linux/macOS/Rescue OS).
 
 ### First-Time Setup (Done Once, Works Everywhere!)
 1. Launch Hermes Angel on any computer (or in Live Rescue OS).

@@ -7,13 +7,18 @@ on:
   workflow_dispatch:
     inputs:
       channel:
-        description: 'Nous Hermes Light release channel to check'
+        description: 'Nous Hermes Light release channel (auto uses versions.json)'
         required: false
-        default: 'canary'
+        default: 'auto'
         type: choice
         options:
+          - auto
           - canary
           - stable
+
+concurrency:
+  group: check-upstream
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -35,10 +40,26 @@ jobs:
         run: |
           set -euo pipefail
           ARGS=(--check --write --github-output "$GITHUB_OUTPUT")
-          if [ -n "${INPUT_CHANNEL:-}" ]; then
+          if [ -n "${INPUT_CHANNEL:-}" ] && [ "${INPUT_CHANNEL}" != "auto" ]; then
             ARGS+=(--channel "$INPUT_CHANNEL")
           fi
           python3 scripts/upstream_versions.py "${ARGS[@]}"
+
+      - name: Validate updated versions.json before opening PR
+        if: steps.check.outputs.changed == 'true'
+        run: |
+          python3 -m py_compile scripts/upstream_versions.py scripts/download-assets.py scripts/build-portable.py
+          python3 - <<'PY'
+          import json, re
+          from pathlib import Path
+          m = json.loads(Path("versions.json").read_text(encoding="utf-8"))
+          assert m["schema_version"] == 1
+          assert re.match(r"^[0-9a-f]{40}$", m["hermes_light"]["commit"])
+          for plat in ("win-x64", "win-arm64", "linux-x64", "linux-arm64", "mac-arm64"):
+              assert m["hermes_light"]["assets"][plat]["url"].startswith("https://")
+              assert re.match(r"^[0-9a-f]{64}$", m["tools"]["cua_driver"]["artifacts"][plat]["sha256"])
+          print("[PASS] Updated versions.json validated.")
+          PY
 
       - name: Create or update PR when newer Hermes Light release is available
         if: steps.check.outputs.changed == 'true'
@@ -51,6 +72,15 @@ jobs:
         run: |
           set -euo pipefail
           BRANCH="chore/bump-hermes-light-${CHANNEL}"
+
+          # Avoid rewriting history or clobbering an already-identical open bump PR
+          if git show-ref --verify --quiet "refs/remotes/origin/${BRANCH}"; then
+            if git show "origin/${BRANCH}:versions.json" | cmp -s - versions.json; then
+              echo "Branch origin/${BRANCH} already contains identical versions.json; skipping force-push."
+              exit 0
+            fi
+          fi
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
@@ -66,9 +96,9 @@ jobs:
           - **Previous tag:** \`${OLD_TAG}\`
           - **New tag:** \`${NEW_TAG}\`
           - **Upstream commit:** \`NousResearch/hermes-agent@${NEW_COMMIT}\`
-          - Verified all 5 platform artifacts (\`win-x64\`, \`win-arm64\`, \`linux-x64\`, \`linux-arm64\`, \`mac-arm64\`) via HTTP HEAD and synced pinned tool hashes (\`git\`, \`cua-driver\`, \`ripgrep\`) from \`pm/lock.json\`.
+          - Verified all 5 platform artifacts (\`win-x64\`, \`win-arm64\`, \`linux-x64\`, \`linux-arm64\`, \`mac-arm64\`) via HTTP HEAD, synced pinned tool hashes (\`git\`, \`cua-driver\`, \`ripgrep\`) from \`pm/lock.json\`, and validated \`versions.json\` schema in this workflow.
 
-          Once CI passes and this PR is merged, existing USB sticks can refresh in place without losing saved logins by running \`Update-Hermes-Angel-USB.bat\`.
+          Once merged, existing USB sticks can refresh in place without losing saved logins by running \`Update-Hermes-Angel-USB.bat\`.
           EOF
           )"
 

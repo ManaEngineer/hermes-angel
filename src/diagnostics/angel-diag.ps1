@@ -1,10 +1,10 @@
-﻿<#
+<#
 .SYNOPSIS
-  Hermes Angel — Zero-Dependency Windows Diagnostic Triage Collector
+  Hermes Angel - Zero-Dependency Windows Diagnostic Triage Collector
 .DESCRIPTION
   Collects read-only hardware, OS, disk/SMART, crash dump, event log, driver,
   network, process, and startup telemetry into a timestamped report directory
-  (Markdown + JSON) for rapid human or Hermes Agent analysis.
+  (Markdown + BOM-free JSON) for rapid human or Hermes Agent analysis.
 #>
 [CmdletBinding()]
 param(
@@ -18,7 +18,17 @@ $ProgressPreference = "SilentlyContinue"
 
 function Safe-Run {
     param([scriptblock]$Block, $Fallback = $null)
-    try { & $Block } catch { $Fallback }
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Stop"
+    try {
+        $res = & $Block
+        if ($null -eq $res) { return $Fallback }
+        return $res
+    } catch {
+        return $Fallback
+    } finally {
+        $ErrorActionPreference = $prev
+    }
 }
 
 # Resolve report root: explicit param > ANGEL_REPORTS_DIR > USB sibling > TEMP
@@ -26,8 +36,7 @@ if (-not $OutputRoot) {
     if ($env:ANGEL_REPORTS_DIR) {
         $OutputRoot = $env:ANGEL_REPORTS_DIR
     } elseif ($PSScriptRoot) {
-        $candidate = Join-Path (Split-Path $PSScriptRoot -Parent) "reports"
-        $OutputRoot = $candidate
+        $OutputRoot = Join-Path (Split-Path $PSScriptRoot -Parent) "reports"
     } else {
         $OutputRoot = Join-Path $env:TEMP "hermes-angel-reports"
     }
@@ -36,46 +45,53 @@ if (-not $OutputRoot) {
 $timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $hostName = $env:COMPUTERNAME
 $reportDir = Join-Path $OutputRoot "$hostName-$timestamp"
-New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
+try {
+    New-Item -ItemType Directory -Force -Path $reportDir -ErrorAction Stop | Out-Null
+} catch {
+    Write-Host "[Hermes Angel] WARNING: Could not write to '$OutputRoot' (read-only?); falling back to TEMP." -ForegroundColor Yellow
+    $OutputRoot = Join-Path $env:TEMP "hermes-angel-reports"
+    $reportDir = Join-Path $OutputRoot "$hostName-$timestamp"
+    New-Item -ItemType Directory -Force -Path $reportDir -ErrorAction Stop | Out-Null
+}
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 
 Write-Host "[Hermes Angel] Collecting Windows diagnostics for $hostName (Admin=$isAdmin)..." -ForegroundColor Cyan
 
 # 1. OS & System Info
-$os = Safe-Run { Get-CimInstance Win32_OperatingSystem }
-$cs = Safe-Run { Get-CimInstance Win32_ComputerSystem }
+$os   = Safe-Run { Get-CimInstance Win32_OperatingSystem }
+$cs   = Safe-Run { Get-CimInstance Win32_ComputerSystem }
 $bios = Safe-Run { Get-CimInstance Win32_BIOS }
-$cpu = Safe-Run { Get-CimInstance Win32_Processor | Select-Object -First 1 }
-$gpus = Safe-Run { Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion, DriverDate, Status, AdapterRAM }
-$uptime = if ($os.LastBootUpTime) { (Get-Date) - $os.LastBootUpTime } else { $null }
+$cpu  = Safe-Run { Get-CimInstance Win32_Processor | Select-Object -First 1 }
+$gpus = @(Safe-Run { @(Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion, DriverDate, Status, AdapterRAM) } @())
+$uptime = if ($os -and $os.LastBootUpTime) { (Get-Date) - $os.LastBootUpTime } else { $null }
 
 $osSummary = [ordered]@{
     ComputerName     = $hostName
     UserName         = "$env:USERDOMAIN\$env:USERNAME"
     IsElevatedAdmin  = $isAdmin
-    Caption          = $os.Caption
-    Version          = $os.Version
-    BuildNumber      = $os.BuildNumber
-    Architecture     = $os.OSArchitecture
-    InstallDate      = if ($os.InstallDate) { $os.InstallDate.ToString("s") } else { "" }
-    LastBootUpTime   = if ($os.LastBootUpTime) { $os.LastBootUpTime.ToString("s") } else { "" }
+    Caption          = if ($os) { $os.Caption } else { "" }
+    Version          = if ($os) { $os.Version } else { "" }
+    BuildNumber      = if ($os) { $os.BuildNumber } else { "" }
+    Architecture     = if ($os) { $os.OSArchitecture } else { "" }
+    InstallDate      = if ($os -and $os.InstallDate) { $os.InstallDate.ToString("s") } else { "" }
+    LastBootUpTime   = if ($os -and $os.LastBootUpTime) { $os.LastBootUpTime.ToString("s") } else { "" }
     UptimeHours      = if ($uptime) { [math]::Round($uptime.TotalHours, 2) } else { $null }
-    Manufacturer     = $cs.Manufacturer
-    Model            = $cs.Model
-    TotalRAM_GB      = if ($cs.TotalPhysicalMemory) { [math]::Round($cs.TotalPhysicalMemory / 1GB, 2) } else { $null }
-    FreeRAM_GB       = if ($os.FreePhysicalMemory) { [math]::Round($os.FreePhysicalMemory / 1MB, 2) } else { $null }
-    BIOSVersion      = ($bios.SMBIOSBIOSVersion)
-    BIOSReleaseDate  = if ($bios.ReleaseDate) { $bios.ReleaseDate.ToString("yyyy-MM-dd") } else { "" }
-    CPU              = $cpu.Name
-    CPUCores         = $cpu.NumberOfCores
-    CPULogical       = $cpu.NumberOfLogicalProcessors
-    CPULoadPercent   = $cpu.LoadPercentage
+    Manufacturer     = if ($cs) { $cs.Manufacturer } else { "" }
+    Model            = if ($cs) { $cs.Model } else { "" }
+    TotalRAM_GB      = if ($cs -and $cs.TotalPhysicalMemory) { [math]::Round($cs.TotalPhysicalMemory / 1GB, 2) } else { $null }
+    FreeRAM_GB       = if ($os -and $os.FreePhysicalMemory) { [math]::Round($os.FreePhysicalMemory / 1MB, 2) } else { $null }
+    BIOSVersion      = if ($bios) { $bios.SMBIOSBIOSVersion } else { "" }
+    BIOSReleaseDate  = if ($bios -and $bios.ReleaseDate) { $bios.ReleaseDate.ToString("yyyy-MM-dd") } else { "" }
+    CPU              = if ($cpu) { $cpu.Name } else { "" }
+    CPUCores         = if ($cpu) { $cpu.NumberOfCores } else { $null }
+    CPULogical       = if ($cpu) { $cpu.NumberOfLogicalProcessors } else { $null }
+    CPULoadPercent   = if ($cpu) { $cpu.LoadPercentage } else { $null }
 }
 
-# 2. Storage, Volumes & Physical Disk Health
-$volumes = Safe-Run {
-    Get-Volume | Where-Object { $_.DriveLetter -or $_.Size -gt 0 } | ForEach-Object {
+# 2. Storage, Volumes & Physical Disk Health (always wrapped in @(...) so 1-item collections never unwrap!)
+$volumes = @(Safe-Run {
+    @(Get-Volume | Where-Object { $_.DriveLetter -or $_.Size -gt 0 } | ForEach-Object {
         $freePct = if ($_.Size -gt 0) { [math]::Round(($_.SizeRemaining / $_.Size) * 100, 1) } else { 0 }
         [ordered]@{
             DriveLetter   = [string]$_.DriveLetter
@@ -87,13 +103,15 @@ $volumes = Safe-Run {
             Free_GB       = [math]::Round($_.SizeRemaining / 1GB, 2)
             FreePercent   = $freePct
         }
-    }
-} @()
+    })
+} @())
 
-$physicalDisks = Safe-Run {
-    Get-PhysicalDisk | ForEach-Object {
+$smartUnavailable = $false
+$physicalDisks = @(Safe-Run {
+    @(Get-PhysicalDisk | ForEach-Object {
         $disk = $_
-        $rel = Safe-Run { $disk | Get-StorageReliabilityCounter }
+        $rel = Safe-Run { $disk | Get-StorageReliabilityCounter } $null
+        if ($null -eq $rel) { $script:smartUnavailable = $true }
         [ordered]@{
             FriendlyName         = $disk.FriendlyName
             MediaType            = [string]$disk.MediaType
@@ -101,33 +119,39 @@ $physicalDisks = Safe-Run {
             HealthStatus         = [string]$disk.HealthStatus
             OperationalStatus    = [string]$disk.OperationalStatus
             Size_GB              = [math]::Round($disk.Size / 1GB, 2)
-            Temperature_C        = $rel.Temperature
-            Wear_Pct             = $rel.Wear
-            ReadErrorsTotal      = $rel.ReadErrorsTotal
-            WriteErrorsTotal     = $rel.WriteErrorsTotal
-            PowerOnHours         = $rel.PowerOnHours
+            Temperature_C        = if ($rel) { $rel.Temperature } else { $null }
+            Wear_Pct             = if ($rel) { $rel.Wear } else { $null }
+            ReadErrorsTotal      = if ($rel) { $rel.ReadErrorsTotal } else { $null }
+            WriteErrorsTotal     = if ($rel) { $rel.WriteErrorsTotal } else { $null }
+            PowerOnHours         = if ($rel) { $rel.PowerOnHours } else { $null }
         }
-    }
-} @()
+    })
+} @())
 
 # 3. Failing Devices / Driver Errors
-$problemDevices = Safe-Run {
-    Get-CimInstance Win32_PnPEntity | Where-Object { $_.ConfigManagerErrorCode -ne 0 } | Select-Object Name, DeviceID, ConfigManagerErrorCode, Status
-} @()
+$problemDevices = @(Safe-Run {
+    @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.ConfigManagerErrorCode -ne 0 } | Select-Object Name, DeviceID, ConfigManagerErrorCode, Status)
+} @())
 
-# 4. Recent BSOD Minidumps & Crash Files
+# 4. Recent BSOD Minidumps & Crash Files (explicitly distinguish Access Denied vs 0 dumps)
 $minidumps = @()
+$minidumpNote = ""
 $minidumpDir = Join-Path $env:SystemRoot "Minidump"
-if (Test-Path $minidumpDir) {
-    $minidumps = Get-ChildItem $minidumpDir -Filter "*.dmp" | Sort-Object LastWriteTime -Descending | Select-Object -First 15 | ForEach-Object {
-        [ordered]@{ Name = $_.Name; LastWriteTime = $_.LastWriteTime.ToString("s"); Size_KB = [math]::Round($_.Length / 1KB, 1) }
+if (Test-Path -LiteralPath $minidumpDir) {
+    try {
+        $minidumps = @(Get-ChildItem -LiteralPath $minidumpDir -Filter "*.dmp" -ErrorAction Stop |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 15 | ForEach-Object {
+                [ordered]@{ Name = $_.Name; LastWriteTime = $_.LastWriteTime.ToString("s"); Size_KB = [math]::Round($_.Length / 1KB, 1) }
+            })
+    } catch {
+        $minidumpNote = if (-not $isAdmin) { "Requires Administrator privileges to inspect $minidumpDir." } else { "Could not read ${minidumpDir}: $($_.Exception.Message)" }
     }
 }
 
 # 5. System & Application Critical/Error Event Logs
 $cutoff = (Get-Date).AddHours(-$EventHours)
-$sysEvents = Safe-Run {
-    Get-WinEvent -FilterHashtable @{ LogName = 'System'; Level = 1,2; StartTime = $cutoff } -MaxEvents 40 | ForEach-Object {
+$sysEvents = @(Safe-Run {
+    @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Level = 1,2; StartTime = $cutoff } -MaxEvents 40 | ForEach-Object {
         [ordered]@{
             Time     = $_.TimeCreated.ToString("s")
             Level    = $_.LevelDisplayName
@@ -135,11 +159,11 @@ $sysEvents = Safe-Run {
             Id       = $_.Id
             Message  = (($_.Message -replace '\s+', ' ').Trim())
         }
-    }
-} @()
+    })
+} @())
 
-$appEvents = Safe-Run {
-    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1,2; StartTime = $cutoff } -MaxEvents 25 | ForEach-Object {
+$appEvents = @(Safe-Run {
+    @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1,2; StartTime = $cutoff } -MaxEvents 25 | ForEach-Object {
         [ordered]@{
             Time     = $_.TimeCreated.ToString("s")
             Level    = $_.LevelDisplayName
@@ -147,42 +171,42 @@ $appEvents = Safe-Run {
             Id       = $_.Id
             Message  = (($_.Message -replace '\s+', ' ').Trim())
         }
-    }
-} @()
+    })
+} @())
 
 # 6. Network & Connectivity
-$netAdapters = Safe-Run {
-    Get-NetAdapter | Select-Object Name, InterfaceDescription, Status, LinkSpeed, MacAddress
-} @()
-$ipConfigs = Safe-Run {
-    Get-NetIPConfiguration | ForEach-Object {
+$netAdapters = @(Safe-Run {
+    @(Get-NetAdapter | Select-Object Name, InterfaceDescription, Status, LinkSpeed, MacAddress)
+} @())
+$ipConfigs = @(Safe-Run {
+    @(Get-NetIPConfiguration | ForEach-Object {
         [ordered]@{
             Interface  = $_.InterfaceAlias
             IPv4       = ($_.IPv4Address.IPAddress -join ', ')
             Gateway    = ($_.IPv4DefaultGateway.NextHop -join ', ')
             DNS        = ($_.DNSServer.ServerAddresses -join ', ')
         }
-    }
-} @()
-$pingCloudflare = Safe-Run { Test-Connection -ComputerName 1.1.1.1 -Count 1 -Quiet } $false
-$dnsLookup = Safe-Run { [bool](Resolve-DnsName -Name "nousresearch.com" -QuickTimeout -ErrorAction Stop) } $false
+    })
+} @())
+$pingCloudflare = [bool](Safe-Run { Test-Connection -ComputerName 1.1.1.1 -Count 1 -Quiet } $false)
+$dnsLookup      = [bool](Safe-Run { [bool](Resolve-DnsName -Name "nousresearch.com" -QuickTimeout -ErrorAction Stop) } $false)
 
-# 7. Top Processes (CPU & Memory)
-$topMem = Safe-Run {
-    Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 15 | ForEach-Object {
+# 7. Top Processes (CPU & Memory - names only, no CLI secrets)
+$topMem = @(Safe-Run {
+    @(Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 15 | ForEach-Object {
         [ordered]@{
             Name    = $_.ProcessName
             Id      = $_.Id
             Mem_MB  = [math]::Round($_.WorkingSet64 / 1MB, 1)
             CPU_s   = if ($_.CPU) { [math]::Round($_.CPU, 1) } else { 0 }
         }
-    }
-} @()
+    })
+} @())
 
 # 8. Startup Commands & Pending Reboot Check
-$startupItems = Safe-Run {
-    Get-CimInstance Win32_StartupCommand | Select-Object Name, Command, Location, User
-} @()
+$startupItems = @(Safe-Run {
+    @(Get-CimInstance Win32_StartupCommand | Select-Object Name, Command, Location, User)
+} @())
 $pendingReboot = (Test-Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending") -or
                  (Test-Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired")
 
@@ -200,10 +224,10 @@ foreach ($d in $physicalDisks) {
     if ($d.HealthStatus -and $d.HealthStatus -ne "Healthy") {
         $flags.Add("DISK HEALTH: $($d.FriendlyName) reports $($d.HealthStatus) / $($d.OperationalStatus)")
     }
-    if ($d.Wear_Pct -and $d.Wear_Pct -ge 85) {
+    if ($null -ne $d.Wear_Pct -and $d.Wear_Pct -ge 85) {
         $flags.Add("SSD WEAR HIGH: $($d.FriendlyName) wear is $($d.Wear_Pct)%")
     }
-    if ($d.Temperature_C -and $d.Temperature_C -ge 65) {
+    if ($null -ne $d.Temperature_C -and $d.Temperature_C -ge 65) {
         $flags.Add("DISK HOT: $($d.FriendlyName) temperature is $($d.Temperature_C) C")
     }
 }
@@ -222,17 +246,19 @@ if ($pendingReboot) {
     $flags.Add("PENDING REBOOT: Windows Update / CBS has a pending reboot")
 }
 
-# Build structured JSON
+# Build structured BOM-free JSON
 $reportObj = [ordered]@{
     generated_at    = (Get-Date).ToString("o")
     tool            = "hermes-angel-diag-win"
-    anomalies       = $flags
+    anomalies       = @($flags)
     system          = $osSummary
     gpus            = $gpus
     volumes         = $volumes
     physical_disks  = $physicalDisks
+    smart_note      = if ($smartUnavailable -and -not $isAdmin) { "Run as Administrator for full SMART/reliability counters." } else { "" }
     problem_devices = $problemDevices
     minidumps       = $minidumps
+    minidump_note   = $minidumpNote
     network         = [ordered]@{
         ping_1_1_1_1 = $pingCloudflare
         dns_ok       = $dnsLookup
@@ -248,12 +274,13 @@ $reportObj = [ordered]@{
 
 $jsonPath = Join-Path $reportDir "triage-report.json"
 $mdPath   = Join-Path $reportDir "triage-report.md"
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
-$reportObj | ConvertTo-Json -Depth 6 | Set-Content -Path $jsonPath -Encoding UTF8
+[System.IO.File]::WriteAllText($jsonPath, ($reportObj | ConvertTo-Json -Depth 6) + "`n", $utf8NoBom)
 
 # Build crisp Markdown report
 $md = New-Object System.Text.StringBuilder
-[void]$md.AppendLine("# Hermes Angel Diagnostic Report — $hostName")
+[void]$md.AppendLine("# Hermes Angel Diagnostic Report - $hostName")
 [void]$md.AppendLine("")
 [void]$md.AppendLine("- **Generated:** $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz')")
 [void]$md.AppendLine("- **Platform:** $($osSummary.Caption) ($($osSummary.Version), Build $($osSummary.BuildNumber), $($osSummary.Architecture))")
@@ -273,6 +300,10 @@ foreach ($g in $gpus) {
 }
 [void]$md.AppendLine("")
 [void]$md.AppendLine("## Physical Disks & SMART/Reliability")
+if ($smartUnavailable -and -not $isAdmin) {
+    [void]$md.AppendLine("_Note: Some SMART/reliability counters require Administrator privileges (`Launch-Admin.bat`)._")
+    [void]$md.AppendLine("")
+}
 [void]$md.AppendLine("| Disk | Media | Bus | Size (GB) | Health | Temp (C) | Wear (%) | ReadErr | WriteErr | Hours |")
 [void]$md.AppendLine("|---|---|---|---|---|---|---|---|---|---|")
 foreach ($d in $physicalDisks) {
@@ -291,16 +322,18 @@ if ($problemDevices.Count -eq 0) {
     [void]$md.AppendLine("- None.")
 } else {
     foreach ($p in $problemDevices) {
-        [void]$md.AppendLine("- **$($p.Name)** (Code $($p.ConfigManagerErrorCode), $($p.Status)) — ``$($p.DeviceID)``")
+        [void]$md.AppendLine("- **$($p.Name)** (Code $($p.ConfigManagerErrorCode), $($p.Status)) - ``$($p.DeviceID)``")
     }
 }
 [void]$md.AppendLine("")
 [void]$md.AppendLine("## Recent BSOD Minidumps ($($minidumps.Count))")
-if ($minidumps.Count -eq 0) {
+if ($minidumpNote) {
+    [void]$md.AppendLine("- $minidumpNote")
+} elseif ($minidumps.Count -eq 0) {
     [void]$md.AppendLine("- None found in ``$minidumpDir``.")
 } else {
     foreach ($m in $minidumps) {
-        [void]$md.AppendLine("- ``$($m.Name)`` — $($m.LastWriteTime) ($($m.Size_KB) KB)")
+        [void]$md.AppendLine("- ``$($m.Name)`` - $($m.LastWriteTime) ($($m.Size_KB) KB)")
     }
 }
 [void]$md.AppendLine("")
@@ -317,7 +350,7 @@ foreach ($pr in $topMem) {
     [void]$md.AppendLine("| $($pr.Name) | $($pr.Id) | $($pr.Mem_MB) | $($pr.CPU_s) |")
 }
 [void]$md.AppendLine("")
-[void]$md.AppendLine("## System Critical/Error Events (Last ${EventHours}h — showing up to 40)")
+[void]$md.AppendLine("## System Critical/Error Events (Last ${EventHours}h - showing up to 40)")
 if ($sysEvents.Count -eq 0) {
     [void]$md.AppendLine("- None.")
 } else {
@@ -327,7 +360,7 @@ if ($sysEvents.Count -eq 0) {
     }
 }
 [void]$md.AppendLine("")
-[void]$md.AppendLine("## Application Critical/Error Events (Last ${EventHours}h — showing up to 25)")
+[void]$md.AppendLine("## Application Critical/Error Events (Last ${EventHours}h - showing up to 25)")
 if ($appEvents.Count -eq 0) {
     [void]$md.AppendLine("- None.")
 } else {
@@ -337,7 +370,7 @@ if ($appEvents.Count -eq 0) {
     }
 }
 
-$md.ToString() | Set-Content -Path $mdPath -Encoding UTF8
+[System.IO.File]::WriteAllText($mdPath, $md.ToString(), $utf8NoBom)
 
 Write-Host "[Hermes Angel] Report saved to:" -ForegroundColor Green
 Write-Host "  Markdown: $mdPath"
@@ -350,5 +383,5 @@ if ($flags.Count -gt 0) {
 }
 
 if ($OpenReport) {
-    Start-Process notepad.exe -ArgumentList $mdPath
+    Start-Process notepad.exe -ArgumentList "`"$mdPath`""
 }

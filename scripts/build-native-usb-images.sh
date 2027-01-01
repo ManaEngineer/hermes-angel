@@ -30,7 +30,10 @@ fi
 echo "=== [2/4] Building 128 MB FAT32 UEFI + Secure Boot EFI System Partition (angel-efi.img) ==="
 EFI_SRC="${WORK}/ubuntu-efi-orig.img"
 EFI_IMG="${WORK}/angel-efi.img"
-dd if="$BASE_ISO" bs=512 skip=12196856 count=10160 of="$EFI_SRC" status=none
+read -r EFI_START EFI_END < <(sgdisk -p "$BASE_ISO" | awk '$6=="EF00"{print $2, $3; exit}')
+[ -n "${EFI_START:-}" ] && [ -n "${EFI_END:-}" ] || { echo "FATAL: Could not locate EF00 EFI partition in $BASE_ISO" >&2; exit 1; }
+EFI_COUNT=$(( EFI_END - EFI_START + 1 ))
+dd if="$BASE_ISO" bs=512 skip="$EFI_START" count="$EFI_COUNT" of="$EFI_SRC" status=none
 
 truncate -s 128M "$EFI_IMG"
 mkfs.fat -F 32 -n "ANGEL_EFI" "$EFI_IMG" >/dev/null
@@ -65,6 +68,10 @@ xorriso -osirrox on -indev /work/build/Hermes-Angel-Live-x86_64.iso \
   -extract /.disk "${LIVE_DIR}/.disk" \
   -extract /casper "${LIVE_DIR}/casper" \
   -extract /ubuntu "${LIVE_DIR}/ubuntu" >/dev/null 2>&1 || true
+
+for req in "${LIVE_DIR}/casper/vmlinuz" "${LIVE_DIR}/casper/initrd" "${LIVE_DIR}/casper/minimal.standard.live.angel.squashfs"; do
+  [ -s "$req" ] || { echo "FATAL: Missing extracted Rescue OS artifact: $req" >&2; exit 1; }
+done
 
 chmod -R u+w "$LIVE_DIR"
 
@@ -112,11 +119,12 @@ menuentry "UEFI Firmware Settings" {
 fi
 EOF
 
-# Create 4352 MB ext4 populated cleanly from LIVE_DIR (no loop mount needed!)
+# Create 4352 MB journal-less read-only ext4 populated cleanly from LIVE_DIR (~150+ MiB more headroom!)
 LIVE_IMG="${WORK}/angel-live.ext4.img"
 truncate -s 4352M "$LIVE_IMG"
-mkfs.ext4 -q -F -L "ANGEL_LIVE" -m 0 -d "$LIVE_DIR" "$LIVE_IMG"
-e2fsck -fy "$LIVE_IMG" || true
+mkfs.ext4 -q -F -L "ANGEL_LIVE" -m 0 -O ^has_journal -N 4096 -d "$LIVE_DIR" "$LIVE_IMG"
+set +e; e2fsck -fy "$LIVE_IMG"; rc=$?; set -e
+[ "$rc" -lt 2 ] || { echo "FATAL: e2fsck reported serious errors on ANGEL_LIVE (rc=$rc)" >&2; exit 1; }
 
 echo "=== [4/4] Building 256 MB ext4 'writable' persistence seed image (auto-expands online on boot) ==="
 WRIT_IMG="${WORK}/angel-writable.ext4.img"
@@ -124,7 +132,8 @@ truncate -s 256M "$WRIT_IMG"
 mkfs.ext4 -q -F -L "writable" -m 0 "$WRIT_IMG"
 debugfs -w -R "mkdir upper" "$WRIT_IMG" >/dev/null
 debugfs -w -R "mkdir work" "$WRIT_IMG" >/dev/null
-e2fsck -fy "$WRIT_IMG" || true
+set +e; e2fsck -fy "$WRIT_IMG"; rc=$?; set -e
+[ "$rc" -lt 2 ] || { echo "FATAL: e2fsck reported serious errors on writable (rc=$rc)" >&2; exit 1; }
 
 echo "=== Copying verified partition images to ${OUT_DIR} ==="
 cp -f "$EFI_IMG"  "${OUT_DIR}/angel-efi.img"

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Hermes Angel — Live Rescue OS Launcher for Nous Hermes Light
 # Supports shared USB HERMES_HOME, RAM-only passphrase-locked Credential Vault (/dev/shm),
-# GUI password prompt via zenity when launched from desktop, and --ephemeral zero-login mode.
+# GUI password prompt via zenity when launched from desktop, and --ephemeral / nopersistent zero-login mode.
 set -euo pipefail
 
 export HERMES_ANGEL_LIVE=1
 
 EPHEMERAL=0
 EXTRA_ARGS=("--no-sandbox")
-for arg in "$@"; do
+for arg; do
   if [ "$arg" = "--safe-gpu" ]; then
     export HERMES_DESKTOP_DISABLE_GPU=1
     EXTRA_ARGS+=("--disable-gpu")
@@ -19,19 +19,24 @@ for arg in "$@"; do
   fi
 done
 
+# Auto-enable Ephemeral mode when booted via GRUB "Ephemeral" or "Copy to RAM" (nopersistent)
+if grep -qw "nopersistent" /proc/cmdline 2>/dev/null; then
+  EPHEMERAL=1
+fi
+
 # Auto-disable GPU in safe graphics (nomodeset) boot mode
 if grep -qw "nomodeset" /proc/cmdline 2>/dev/null; then
   export HERMES_DESKTOP_DISABLE_GPU=1
   EXTRA_ARGS+=("--disable-gpu")
 fi
 
-# Prefer shared USB HERMES_HOME if the HERMESANGEL exFAT partition is mounted read-write
+# Prefer shared USB HERMES_HOME if mounted read-write (skipped in nopersistent/toram)
 USB_HOME="/mnt/hermes-usb/HermesAngel/data/hermes-home"
 USB_REPORTS="/mnt/hermes-usb/HermesAngel/reports"
 LOCAL_HOME="/var/lib/hermes-angel/hermes-home"
 LOCAL_REPORTS="${HOME}/hermes-angel-reports"
 
-if [ -d "$USB_HOME" ] && [ -w "$USB_HOME" ]; then
+if [ "$EPHEMERAL" -eq 0 ] && [ -d "$USB_HOME" ] && [ -w "$USB_HOME" ]; then
   BASE_HOME="$USB_HOME"
   export ANGEL_USB_ROOT="/mnt/hermes-usb"
   export ANGEL_REPORTS_DIR="$USB_REPORTS"
@@ -66,23 +71,37 @@ SESSION_TMP=""
 VAULT_ACTIVE=0
 VAULT_PASS=""
 VAULT_FILE="${BASE_HOME}/gateway-connection-tokens.json.vault"
+PLAIN_TOKEN="${BASE_HOME}/gateway-connection-tokens.json"
+DISMISS_MARKER="${BASE_HOME}/.vault-prompt-dismissed"
 VAULT_BIN="$(command -v angel-vault 2>/dev/null || echo /usr/local/bin/angel-vault)"
 INIT_TOK_HASH=""
+CLEANED_UP=0
+PRESET_PASS=""
+
+has_tty() { (: </dev/tty) 2>/dev/null; }
 
 cleanup_session() {
+  [ "$CLEANED_UP" -eq 1 ] && return 0
+  CLEANED_UP=1
   if [ "$VAULT_ACTIVE" -eq 1 ] && [ -n "$SESSION_TMP" ]; then
     local sess_tok="${SESSION_TMP}/hermes-home/gateway-connection-tokens.json"
     if [ -f "$sess_tok" ]; then
       local after_hash
       after_hash="$(sha256sum "$sess_tok" 2>/dev/null | awk '{print $1}' || true)"
       if [ -n "$after_hash" ] && [ "$after_hash" != "$INIT_TOK_HASH" ]; then
-        "$VAULT_BIN" encrypt --in "$sess_tok" --out "$VAULT_FILE" --pass-fd 3 3<<<"$VAULT_PASS" || true
+        printf '%s\n' "$VAULT_PASS" | "$VAULT_BIN" encrypt --in "$sess_tok" --out "$VAULT_FILE" --pass-fd 0 || true
       fi
-      dd if=/dev/zero of="$sess_tok" bs=1 count="$(wc -c < "$sess_tok" 2>/dev/null || echo 0)" conv=notrunc 2>/dev/null || true
+      local sz
+      sz="$(wc -c < "$sess_tok" 2>/dev/null | tr -d '[:space:]' || echo 0)"
+      [ "$sz" -gt 0 ] 2>/dev/null && dd if=/dev/zero of="$sess_tok" bs=1 count="$sz" conv=notrunc 2>/dev/null || true
       rm -f "$sess_tok"
     fi
-    for cfg in gateway-connections.json ui-preferences.json; do
-      [ -f "${SESSION_TMP}/hermes-home/${cfg}" ] && cp -f "${SESSION_TMP}/hermes-home/${cfg}" "${BASE_HOME}/${cfg}" 2>/dev/null || true
+    for f in "${SESSION_TMP}/hermes-home"/*.json; do
+      [ -f "$f" ] || continue
+      local bn
+      bn="$(basename "$f")"
+      [ "$bn" = "gateway-connection-tokens.json" ] && continue
+      cp -f "$f" "${BASE_HOME}/${bn}" 2>/dev/null || true
     done
     VAULT_PASS=""
   fi
@@ -109,8 +128,12 @@ prompt_vault_pass() {
     printf '%s' "$out"
     return 0
   fi
+  if ! has_tty; then
+    echo "[Hermes Angel] ERROR: Vault is locked and no TTY or GUI display is available." >&2
+    return 1
+  fi
   local pw=""
-  read -r -s -p "Enter passphrase (attempt ${attempt}/3, or press Enter for Guest): " pw </dev/tty
+  IFS= read -r -s -p "Enter passphrase (attempt ${attempt}/3, or press Enter for Guest): " pw </dev/tty
   printf '\n' >/dev/tty
   if [ -z "$pw" ]; then
     printf '__GUEST__'
@@ -119,35 +142,62 @@ prompt_vault_pass() {
   printf '%s' "$pw"
 }
 
-PLAIN_TOKEN="${BASE_HOME}/gateway-connection-tokens.json"
-DISMISS_MARKER="${BASE_HOME}/.vault-prompt-dismissed"
-PRESET_PASS=""
-
-# Friendly ONE-TIME offer after first sign-in on desktop to lock saved login with a passphrase
+# Friendly ONE-TIME offer after first sign-in to lock saved login with a passphrase
 if [ "$EPHEMERAL" -eq 0 ] && [ ! -f "$VAULT_FILE" ] && [ -f "$PLAIN_TOKEN" ] && [ ! -f "$DISMISS_MARKER" ] && [ -x "$VAULT_BIN" ]; then
   if [ ! -t 0 ] && command -v zenity >/dev/null 2>&1 && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
     set +e
-    zenity --question \
+    q_out="$(zenity --question \
       --title="Hermes Angel — Protect Your Saved Login?" \
       --text="Your Hermes Cloud login is saved on this USB so it works on any computer.\n\nLock it with a passphrase in case this USB drive is ever lost or stolen?" \
       --ok-label="Lock with Passphrase" \
-      --cancel-label="Keep Instant Launch" 2>/dev/null
+      --cancel-label="Ask Later" \
+      --extra-button="Keep Instant Launch (Don't Ask Again)" 2>/dev/null)"
     q_rc=$?
     set -e
-    if [ "$q_rc" -eq 0 ]; then
-      p1="$(zenity --password --title="Hermes Angel — Choose Passphrase (min 6 chars)" 2>/dev/null || true)"
-      if [ "${#p1}" -ge 6 ]; then
+    if [ "$q_out" = "Keep Instant Launch (Don't Ask Again)" ]; then
+      printf 'dismissed\n' > "$DISMISS_MARKER"
+    elif [ "$q_rc" -eq 0 ]; then
+      while true; do
+        p1="$(zenity --password --title="Hermes Angel — Choose Passphrase (min 6 chars)" 2>/dev/null || true)"
+        [ -n "$p1" ] || break
+        if [ "${#p1}" -lt 6 ]; then
+          zenity --warning --title="Hermes Angel" --text="Passphrase must be at least 6 characters. Try again." 2>/dev/null || true
+          p1=""
+          continue
+        fi
         p2="$(zenity --password --title="Hermes Angel — Confirm Passphrase" 2>/dev/null || true)"
         if [ "$p1" = "$p2" ]; then
-          "$VAULT_BIN" lock --hermes-home "$BASE_HOME" --pass-fd 3 3<<<"$p1"
-          PRESET_PASS="$p1"
-        else
-          zenity --warning --title="Hermes Angel" --text="Passphrases did not match — continuing with instant launch." 2>/dev/null || true
+          if printf '%s\n' "$p1" | "$VAULT_BIN" lock --hermes-home "$BASE_HOME" --pass-fd 0; then
+            PRESET_PASS="$p1"
+          fi
+          p1="" p2=""
+          break
         fi
-      fi
-    elif [ "$q_rc" -eq 1 ]; then
-      printf 'dismissed\n' > "$DISMISS_MARKER"
+        zenity --warning --title="Hermes Angel" --text="Passphrases did not match — please try again." 2>/dev/null || true
+        p1="" p2=""
+      done
     fi
+  elif [ -t 0 ] && has_tty; then
+    IFS= read -r -p "[Hermes Angel] Lock saved login with a passphrase? [L]ock / [K]eep instant launch: " ans </dev/tty
+    case "${ans:-K}" in
+      [Ll]*)
+        p1="" p2=""
+        while true; do
+          IFS= read -r -s -p "Enter NEW vault passphrase (min 6 chars): " p1 </dev/tty; printf '\n' >/dev/tty
+          [ "${#p1}" -ge 6 ] || { echo "Use at least 6 characters." >&2; continue; }
+          IFS= read -r -s -p "Confirm NEW vault passphrase: " p2 </dev/tty; printf '\n' >/dev/tty
+          [ "$p1" = "$p2" ] && break
+          echo "Passphrases did not match." >&2
+        done
+        if printf '%s\n' "$p1" | "$VAULT_BIN" lock --hermes-home "$BASE_HOME" --pass-fd 0; then
+          PRESET_PASS="$p1"
+        fi
+        p1="" p2=""
+        ;;
+      [Kk]*)
+        printf 'dismissed\n' > "$DISMISS_MARKER"
+        ;;
+    esac
   fi
 fi
 
@@ -157,14 +207,19 @@ if [ "$EPHEMERAL" -eq 0 ] && [ -f "$VAULT_FILE" ] && [ -x "$VAULT_BIN" ]; then
   export HERMES_HOME="${SESSION_TMP}/hermes-home"
   USER_DATA="$BASE_USER_DATA"
   export ANGEL_MODE="live-rescue-x86_64"
-  mkdir -p "$HERMES_HOME"
-  for cfg in gateway-connections.json ui-preferences.json; do
-    [ -f "${BASE_HOME}/${cfg}" ] && cp -f "${BASE_HOME}/${cfg}" "${HERMES_HOME}/${cfg}"
+  mkdir -p -m 700 "$HERMES_HOME"
+  for f in "${BASE_HOME}"/*.json; do
+    [ -f "$f" ] || continue
+    bn="$(basename "$f")"
+    [ "$bn" = "gateway-connection-tokens.json" ] && continue
+    cp -f "$f" "${HERMES_HOME}/${bn}"
   done
   mkdir -p "${BASE_HOME}/logs" "${BASE_HOME}/desktop-plugins"
   ln -s "${BASE_HOME}/logs" "${HERMES_HOME}/logs"
   ln -s "${BASE_HOME}/desktop-plugins" "${HERMES_HOME}/desktop-plugins"
-  trap cleanup_session EXIT INT TERM
+  trap cleanup_session EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 
   unlocked=0
   for attempt in 1 2 3; do
@@ -182,7 +237,7 @@ if [ "$EPHEMERAL" -eq 0 ] && [ -f "$VAULT_FILE" ] && [ -x "$VAULT_BIN" ]; then
       break
     fi
     set +e
-    "$VAULT_BIN" decrypt --in "$VAULT_FILE" --out "${HERMES_HOME}/gateway-connection-tokens.json" --pass-fd 3 3<<<"$VAULT_PASS"
+    printf '%s\n' "$VAULT_PASS" | "$VAULT_BIN" decrypt --in "$VAULT_FILE" --out "${HERMES_HOME}/gateway-connection-tokens.json" --pass-fd 0
     rc=$?
     set -e
     if [ "$rc" -eq 0 ]; then
@@ -190,6 +245,11 @@ if [ "$EPHEMERAL" -eq 0 ] && [ -f "$VAULT_FILE" ] && [ -x "$VAULT_BIN" ]; then
       INIT_TOK_HASH="$(sha256sum "${HERMES_HOME}/gateway-connection-tokens.json" | awk '{print $1}')"
       VAULT_ACTIVE=1
       unlocked=1
+      if [ -f "$PLAIN_TOKEN" ]; then
+        sz="$(wc -c < "$PLAIN_TOKEN" 2>/dev/null | tr -d '[:space:]' || echo 0)"
+        [ "$sz" -gt 0 ] 2>/dev/null && dd if=/dev/zero of="$PLAIN_TOKEN" bs=1 count="$sz" conv=notrunc 2>/dev/null || true
+        rm -f "$PLAIN_TOKEN"
+      fi
       break
     elif [ "$rc" -eq 10 ]; then
       if [ ! -t 0 ] && command -v zenity >/dev/null 2>&1; then
@@ -210,9 +270,11 @@ if [ "$EPHEMERAL" -eq 1 ]; then
   export HERMES_HOME="${SESSION_TMP}/hermes-home"
   USER_DATA="${SESSION_TMP}/user-data"
   export ANGEL_MODE="ephemeral-live-rescue-x86_64"
-  mkdir -p "$HERMES_HOME" "$USER_DATA"
+  mkdir -p -m 700 "$HERMES_HOME" "$USER_DATA"
   printf '{"on":false,"migrated":true}\n' > "${USER_DATA}/secure-token-storage.json"
-  trap cleanup_session EXIT INT TERM
+  trap cleanup_session EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 elif [ "$VAULT_ACTIVE" -ne 1 ]; then
   export HERMES_HOME="$BASE_HOME"
   USER_DATA="$BASE_USER_DATA"
@@ -220,8 +282,9 @@ elif [ "$VAULT_ACTIVE" -ne 1 ]; then
 fi
 
 export HERMES_DESKTOP_USER_DATA_DIR="$USER_DATA"
-export HERMES_DESKTOP_TMPDIR="/tmp/hermes-angel-tmp"
-mkdir -p "$HERMES_DESKTOP_TMPDIR"
+TMP_BASE="${XDG_RUNTIME_DIR:-/tmp}/hermes-angel-tmp-${UID:-$(id -u)}"
+mkdir -p -m 700 "$TMP_BASE"
+export HERMES_DESKTOP_TMPDIR="$TMP_BASE"
 
 if [ "$VAULT_ACTIVE" -eq 1 ] || [ "$EPHEMERAL" -eq 1 ]; then
   /opt/hermes-angel/hermes-light/AppRun "${EXTRA_ARGS[@]}"

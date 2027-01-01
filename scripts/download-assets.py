@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
-import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -28,7 +27,12 @@ from upstream_versions import VERSIONS_FILE, load_versions, resolve_latest, save
 
 
 def compute_hash(path: Path, algo: str) -> str:
-    h = hashlib.sha512() if algo == "sha512_b64" else hashlib.sha256()
+    if algo == "sha512_b64":
+        h = hashlib.sha512()
+    elif algo == "sha256":
+        h = hashlib.sha256()
+    else:
+        raise ValueError(f"Unsupported hash algorithm: {algo!r}")
     with path.open("rb") as f:
         while chunk := f.read(1024 * 1024):
             h.update(chunk)
@@ -41,17 +45,32 @@ def download_file(url: str, dest: Path) -> None:
     tmp = dest.with_suffix(dest.suffix + ".part")
     if tmp.exists():
         tmp.unlink()
-    curl = shutil.which("curl.exe") or shutil.which("curl")
-    if curl:
-        cmd = [curl, "-fL", "--retry", "3", "-sS", "-o", str(tmp), url]
-        res = subprocess.run(cmd, capture_output=True, text=True)
-        if res.returncode != 0:
-            raise RuntimeError(f"curl failed for {url}: {res.stderr.strip()}")
-    else:
-        req = urllib.request.Request(url, headers={"User-Agent": "hermes-angel-downloader/1.0"})
-        with urllib.request.urlopen(req, timeout=120) as resp, tmp.open("wb") as out:
-            shutil.copyfileobj(resp, out, length=1024 * 1024)
-    tmp.replace(dest)
+    try:
+        curl = shutil.which("curl.exe") or shutil.which("curl")
+        if curl:
+            cmd = [
+                curl, "-fL",
+                "--retry", "3",
+                "--connect-timeout", "30",
+                "--speed-time", "60",
+                "--speed-limit", "1024",
+                "-sS",
+                "-o", str(tmp),
+                url,
+            ]
+            res = subprocess.run(cmd, capture_output=True, text=True)
+            if res.returncode != 0:
+                raise RuntimeError(f"curl failed for {url}: {res.stderr.strip()}")
+        else:
+            req = urllib.request.Request(url, headers={"User-Agent": "hermes-angel-downloader/1.0"})
+            with urllib.request.urlopen(req, timeout=120) as resp, tmp.open("wb") as out:
+                shutil.copyfileobj(resp, out, length=1024 * 1024)
+        if not tmp.is_file() or tmp.stat().st_size == 0:
+            raise RuntimeError(f"Downloaded empty 0-byte file from {url}")
+        tmp.replace(dest)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def collect_assets(manifest: dict, with_ubuntu_iso: bool) -> list[tuple[str, str, str | None, str | None]]:
@@ -67,7 +86,8 @@ def collect_assets(manifest: dict, with_ubuntu_iso: bool) -> list[tuple[str, str
 
     if with_ubuntu_iso:
         iso = manifest["ubuntu_iso"]
-        assets.append((iso["filename"], iso["url"], None, None))
+        iso_sha = iso.get("sha256")
+        assets.append((iso["filename"], iso["url"], "sha256" if iso_sha else None, iso_sha))
 
     return assets
 
@@ -88,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
         "--channel",
         choices=["canary", "stable"],
         default=None,
-        help="Release channel for --latest (default: channel in versions.json).",
+        help="Release channel for --latest (requires --latest).",
     )
     parser.add_argument(
         "--update-versions",
@@ -102,6 +122,9 @@ def main(argv: list[str] | None = None) -> int:
         help="Path to versions manifest (default: versions.json).",
     )
     args = parser.parse_args(argv)
+
+    if (args.channel or args.update_versions) and not args.latest:
+        parser.error("--channel and --update-versions require --latest")
 
     manifest = load_versions(args.manifest)
     if args.latest:

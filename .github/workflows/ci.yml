@@ -7,88 +7,158 @@ on:
 
 jobs:
   lint-and-validate:
-    name: Validate Scripts, Line Endings & Branding Builder
+    name: Validate Scripts, Line Endings, Schema & Branding (Linux)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check bash syntax on all POSIX scripts
+      - name: Check bash syntax on all POSIX shell scripts
         run: |
           set -euo pipefail
-          for f in \
-            scripts/build-all.sh \
-            scripts/build-live-iso.sh \
-            scripts/build-native-usb-images.sh \
-            scripts/flash-hermes-angel-usb.sh \
-            scripts/test-qemu-uefi-boot.sh \
-            scripts/verify-linux-and-iso.sh \
-            src/diagnostics/angel-diag.sh \
-            src/diagnostics/angel-rescue.sh \
-            src/launchers/Hermes-Angel-Linux.sh \
-            src/launchers/Hermes-Angel-macOS.command \
-            src/launchers/angel-diag-win.sh \
-            src/vault/vault.sh \
-            src/live-overlay/usr/local/bin/hermes-angel \
-            src/live-overlay/usr/local/bin/hermes-angel-session-start.sh \
-            src/live-overlay/usr/local/sbin/hermes-angel-live-init.sh \
-            src/live-overlay/etc/profile.d/hermes-angel-banner.sh; do
+          mapfile -t scripts < <(git ls-files '*.sh' '*.command' \
+            'src/live-overlay/usr/local/bin/*' \
+            'src/live-overlay/usr/local/sbin/*' \
+            'src/live-overlay/etc/profile.d/*' \
+            'src/live-overlay/etc/hermes-angel-release' \
+            'src/launchers/angel-diag-win.sh')
+          for f in "${scripts[@]}"; do
+            [ -f "$f" ] || continue
             bash -n "$f"
             echo "[PASS] bash -n $f"
           done
 
-      - name: Verify LF-only line endings on POSIX files
+      - name: Verify line endings (LF for POSIX/text, CRLF + no BOM for .bat/.cmd)
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import sys
+          import subprocess, sys
 
-          files = [
-              "scripts/build-all.sh",
-              "scripts/build-live-iso.sh",
-              "scripts/build-native-usb-images.sh",
-              "scripts/flash-hermes-angel-usb.sh",
-              "scripts/test-qemu-uefi-boot.sh",
-              "scripts/verify-linux-and-iso.sh",
-              "src/diagnostics/angel-diag.sh",
-              "src/diagnostics/angel-rescue.sh",
-              "src/launchers/Hermes-Angel-Linux.sh",
-              "src/launchers/Hermes-Angel-macOS.command",
-              "src/launchers/angel-diag-win.sh",
-              "src/vault/vault.sh",
-              "src/live-overlay/usr/local/bin/hermes-angel",
-              "src/live-overlay/usr/local/bin/hermes-angel-session-start.sh",
-              "src/live-overlay/usr/local/sbin/hermes-angel-live-init.sh",
-              "src/live-overlay/etc/profile.d/hermes-angel-banner.sh",
-          ]
-          bad = [f for f in files if b"\r" in Path(f).read_bytes()]
-          if bad:
-              print("CRLF detected in POSIX files:", bad, file=sys.stderr)
+          tracked = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          bad_lf, bad_crlf, bad_bom, bad_ascii = [], [], [], []
+          binary_ext = {".jpg", ".jpeg", ".png", ".ico", ".gif", ".webp", ".pdf"}
+
+          for f in tracked:
+              p = Path(f)
+              if p.suffix.lower() in binary_ext:
+                  continue
+              raw = p.read_bytes()
+              if p.suffix.lower() in (".bat", ".cmd"):
+                  if raw.startswith(b"\xef\xbb\xbf"):
+                      bad_bom.append(f)
+                  if b"\n" in raw and b"\r\n" not in raw:
+                      bad_crlf.append(f)
+                  if any(b > 127 for b in raw):
+                      bad_ascii.append(f)
+              else:
+                  if b"\r" in raw:
+                      bad_lf.append(f)
+                  if p.suffix.lower() == ".ps1" and any(b > 127 for b in raw):
+                      bad_ascii.append(f)
+
+          if bad_lf:
+              print("CRLF detected in LF-only files:", bad_lf, file=sys.stderr)
+          if bad_crlf:
+              print("LF-only detected in Windows .bat/.cmd files:", bad_crlf, file=sys.stderr)
+          if bad_bom:
+              print("UTF-8 BOM detected in Windows .bat/.cmd files:", bad_bom, file=sys.stderr)
+          if bad_ascii:
+              print("Non-ASCII bytes in Windows .ps1/.bat/.cmd (breaks PS 5.1 CP1252 parser):", bad_ascii, file=sys.stderr)
+          if bad_lf or bad_crlf or bad_bom or bad_ascii:
               sys.exit(1)
-          print(f"[PASS] All {len(files)} POSIX scripts use LF endings.")
+          print(f"[PASS] Verified line endings & Windows ASCII safety across {len(tracked)} tracked files.")
           PY
 
-      - name: Compile-check Python build scripts & validate versions.json
+      - name: Compile-check Python scripts, validate versions.json & run resolver unit tests
         run: |
           python3 -m py_compile scripts/upstream_versions.py scripts/download-assets.py scripts/build-portable.py scripts/generate-branding.py
           python3 - <<'PY'
-          import json
+          import json, re, sys
           from pathlib import Path
+          sys.path.insert(0, "scripts")
+          from upstream_versions import derive_light_versions, _parse_electron_yml_appimage
+
           m = json.loads(Path("versions.json").read_text(encoding="utf-8"))
           assert m["schema_version"] == 1
           assert m["channel"] in ("canary", "stable")
+          hl = m["hermes_light"]
+          assert re.match(r"^[A-Za-z0-9._+-]+$", hl["tag"])
+          assert re.match(r"^[0-9a-f]{40}$", hl["commit"])
+          assert hl["base_url"].startswith("https://")
           for plat in ("win-x64", "win-arm64", "linux-x64", "linux-arm64", "mac-arm64"):
-              assert plat in m["hermes_light"]["assets"], f"missing {plat}"
-              assert plat in m["tools"]["cua_driver"]["artifacts"], f"missing cua {plat}"
+              a = hl["assets"][plat]
+              assert a["filename"] and a["url"].startswith("https://")
+              if plat.startswith("linux-"):
+                  assert a["hash_algo"] == "sha512_b64" and a["hash"]
+              c = m["tools"]["cua_driver"]["artifacts"][plat]
+              assert c["filename"] and c["url"].startswith("https://") and re.match(r"^[0-9a-f]{64}$", c["sha256"])
           for plat in ("win-x64", "linux-x64", "linux-arm64", "mac-arm64"):
-              assert plat in m["tools"]["ripgrep"]["artifacts"], f"missing rg {plat}"
+              r = m["tools"]["ripgrep"]["artifacts"][plat]
+              assert r["filename"] and r["url"].startswith("https://") and re.match(r"^[0-9a-f]{64}$", r["sha256"])
           for plat in ("win-x64", "win-arm64"):
-              assert plat in m["tools"]["git"]["artifacts"], f"missing git {plat}"
-          print(f"[PASS] versions.json valid ({m['hermes_light']['tag']}, channel={m['channel']})")
-          PY
-          echo "[PASS] Python scripts compiled cleanly."
+              g = m["tools"]["git"]["artifacts"][plat]
+              assert re.match(r"^[0-9a-f]{64}$", g["sha256"])
+          iso = m["ubuntu_iso"]
+          assert iso["filename"].endswith(".iso") and iso["url"].startswith("https://")
+          assert re.match(r"^[0-9a-f]{64}$", iso["sha256"])
 
-      - name: Parse-check PowerShell scripts
-        shell: pwsh
+          # Unit tests for upstream_versions helpers (canary + stable + YAML pairing)
+          assert derive_light_versions("canary.20261231T064742Z-v1.1.2") == ("1.1.2_canary.20261231T064742Z", "1.1.2+canary.20261231T064742Z")
+          assert derive_light_versions("v1.1.3", "1.1.3") == ("1.1.3", "1.1.3")
+          yml = "files:\n  - url: foo.deb\n    sha512: BAD\n  - url: HermesLight-1.1.3-linux-x86_64.AppImage\n    sha512: GOOD==\n"
+          assert _parse_electron_yml_appimage(yml) == ("HermesLight-1.1.3-linux-x86_64.AppImage", "GOOD==")
+          print(f"[PASS] versions.json & resolver tests valid ({hl['tag']}, channel={m['channel']})")
+          PY
+
+      - name: Test cross-platform vault crypto (Python libcrypto + Perl fallback + tamper checks)
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          printf '{"tokens":{"hermes":{"encoding":"plain","value":"ci-test-token"}}}\n' > "$tmp/orig.json"
+          printf '%s\n' '  spaced pass €!42  ' | bash src/vault/vault.sh encrypt --in "$tmp/orig.json" --out "$tmp/t.vault" --pass-fd 0
+          printf '%s\n' '  spaced pass €!42  ' | bash src/vault/vault.sh decrypt --in "$tmp/t.vault" --out "$tmp/dec.json" --pass-fd 0
+          cmp -s "$tmp/orig.json" "$tmp/dec.json"
+          # Verify wrong passphrase exits 10
+          set +e
+          printf '%s\n' 'wrong-pass' | bash src/vault/vault.sh decrypt --in "$tmp/t.vault" --out "$tmp/bad.json" --pass-fd 0 2>/dev/null
+          rc=$?
+          set -e
+          test "$rc" -eq 10 && test ! -f "$tmp/bad.json"
+          # Verify IV-shift boundary attack is rejected
+          python3 - "$tmp/t.vault" "$tmp/shifted.vault" <<'PY'
+          import base64, json, sys
+          o = json.load(open(sys.argv[1]))
+          iv = base64.b64decode(o["iv_b64"])
+          ct = base64.b64decode(o["ciphertext_b64"])
+          o["iv_b64"] = base64.b64encode(iv + ct[:16]).decode()
+          o["ciphertext_b64"] = base64.b64encode(ct[16:]).decode()
+          json.dump(o, open(sys.argv[2], "w"))
+          PY
+          set +e
+          printf '%s\n' '  spaced pass €!42  ' | bash src/vault/vault.sh decrypt --in "$tmp/shifted.vault" --out "$tmp/bad2.json" --pass-fd 0 2>/dev/null
+          rc=$?
+          set -e
+          test "$rc" -ne 0 && test ! -f "$tmp/bad2.json"
+          echo "[PASS] Vault encrypt/decrypt, whitespace/UTF-8 passphrase, and IV-shift rejection verified."
+
+      - name: Test branding artwork generation (wallpaper, icon, .ico, social preview)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil fonts-dejavu-core >/dev/null
+          python3 scripts/generate-branding.py --social
+          test -s build/branding/hermes-angel-wallpaper.png
+          test -s build/branding/hermes-angel-icon.png
+          test -s build/branding/hermes-angel.ico
+          test -s docs/assets/social-preview.png
+          echo "[PASS] Branding PNGs, ICO, and social preview generated cleanly."
+
+  windows-ps51-check:
+    name: Validate PowerShell 5.1 Syntax (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Parse-check all .ps1 scripts with real Windows PowerShell 5.1
+        shell: powershell
         run: |
           $errs = 0
           foreach ($f in (Get-ChildItem -Recurse -Filter "*.ps1")) {
@@ -98,15 +168,7 @@ jobs:
               Write-Error "$($f.FullName): $($parseErrs | ForEach-Object Message)"
               $errs++
             } else {
-              Write-Host "[PASS] $($f.Name)"
+              Write-Host "[PASS PS 5.1] $($f.FullName)"
             }
           }
           if ($errs -gt 0) { exit 1 }
-
-      - name: Test branding artwork generation
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil fonts-dejavu-core >/dev/null
-          python3 scripts/generate-branding.py
-          test -s build/branding/hermes-angel-wallpaper.png
-          test -s build/branding/hermes-angel-icon.png
-          echo "[PASS] Branding PNGs generated cleanly."

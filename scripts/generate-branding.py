@@ -13,15 +13,16 @@ import argparse
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
-ROOT = Path("/work") if Path("/work/scripts").exists() else Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent
 COVER = ROOT / "docs" / "assets" / "hermes-angel-cover.jpg"
 OUT = ROOT / "build" / "branding"
-OUT.mkdir(parents=True, exist_ok=True)
 
 
 def load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     candidates = [
         "C:/Windows/Fonts/segoeuib.ttf" if bold else "C:/Windows/Fonts/segoeui.ttf",
+        "/System/Library/Fonts/Supplemental/Arial Bold.ttf" if bold else "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/System/Library/Fonts/Helvetica.ttc",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
     ]
@@ -90,8 +91,8 @@ def make_wallpaper(cover: Image.Image | None) -> None:
         tw, th = bb[2] - bb[0], bb[3] - bb[1]
         px1 = w - tw - 48
         py1 = h - th - 36
-        odraw.rounded_rectangle([px1 - 16, py1 - 8, px1 + tw + 16, py1 + th + 10], radius=10, fill=(8, 12, 24, 175), outline=(90, 216, 255, 110), width=1)
-        odraw.text((px1, py1), pill, fill=(215, 236, 255, 235), font=f_sub)
+        odraw.rounded_rectangle([px1 - 16, py1 - 10, px1 + tw + 16, py1 + th + 10], radius=10, fill=(8, 12, 24, 175), outline=(90, 216, 255, 110), width=1)
+        odraw.text((px1 - bb[0], py1 - bb[1]), pill, fill=(215, 236, 255, 235), font=f_sub)
         img = Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
     else:
         img = draw_gradient_bg(w, h)
@@ -197,10 +198,15 @@ def make_social_preview(cover: Image.Image) -> None:
         draw.text((tx + 24, by), b, fill=(230, 238, 250, 255), font=f_item)
         by += 50
 
-    # Bottom repo pill
+    # Bottom repo pill (dynamically sized via textbbox so Linux DejaVuSans never overflows!)
     pill_y = 514
-    draw.rounded_rectangle([tx, pill_y, tx + 430, pill_y + 48], radius=12, fill=(18, 30, 56, 220), outline=(96, 218, 255, 160), width=2)
-    draw.text((tx + 20, pill_y + 12), "github.com/ManaEngineer/hermes-angel", fill=(238, 245, 255, 255), font=f_foot)
+    repo_text = "github.com/ManaEngineer/hermes-angel"
+    rbb = draw.textbbox((0, 0), repo_text, font=f_foot)
+    rtw, rth = rbb[2] - rbb[0], rbb[3] - rbb[1]
+    pill_w = max(430, rtw + 44)
+    pill_h = 48
+    draw.rounded_rectangle([tx, pill_y, tx + pill_w, pill_y + pill_h], radius=12, fill=(18, 30, 56, 220), outline=(96, 218, 255, 160), width=2)
+    draw.text((tx + (pill_w - rtw) // 2 - rbb[0], pill_y + (pill_h - rth) // 2 - rbb[1]), repo_text, fill=(238, 245, 255, 255), font=f_foot)
 
     out_path = ROOT / "docs" / "assets" / "social-preview.png"
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -214,6 +220,7 @@ def main() -> int:
     parser.add_argument("--sync-win-icon", action="store_true", help="Also copy hermes-angel.ico into src/vault/hermes-angel.ico")
     args = parser.parse_args()
 
+    OUT.mkdir(parents=True, exist_ok=True)
     cover = Image.open(COVER).convert("RGB") if COVER.is_file() else None
     make_wallpaper(cover)
     make_icon(cover)
@@ -222,7 +229,9 @@ def main() -> int:
         dst_ico.parent.mkdir(parents=True, exist_ok=True)
         dst_ico.write_bytes((OUT / "hermes-angel.ico").read_bytes())
         print(f"[ok] Synced {dst_ico}")
-    if args.social and cover is not None:
+    if args.social:
+        if cover is None:
+            raise FileNotFoundError(f"--social requires cover art at {COVER}")
         make_social_preview(cover)
     return 0
 

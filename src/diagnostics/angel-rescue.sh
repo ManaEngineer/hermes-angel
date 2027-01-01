@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Hermes Angel — Live Rescue OS Disk & System Rescue Helper
+# Strict zero-write read-only defaults (norecover/noload) so failing customer drives are never mutated.
 set -euo pipefail
 
 MOUNT_BASE="/mnt/target"
@@ -11,9 +12,9 @@ Hermes Angel Rescue Helper (angel-rescue)
 Usage:
   angel-rescue scan          List all internal disks, partitions, filesystems, and OS detection
   angel-rescue health        Run SMART / NVMe health checks across all physical drives
-  angel-rescue mount-ro      Safely mount all detected internal OS/data partitions READ-ONLY under /mnt/target/
+  angel-rescue mount-ro      Safely mount all detected internal OS/data partitions READ-ONLY (no journal replay!)
   angel-rescue umount        Unmount everything under /mnt/target/
-  angel-rescue inspect-win   Inspect mounted Windows partitions (minidumps, version, BitLocker, EFI)
+  angel-rescue inspect-win   Inspect mounted Windows partitions (minidumps, users, BitLocker, Event Logs)
   angel-rescue efi           Display UEFI boot entries (efibootmgr -v)
 EOF
 }
@@ -25,11 +26,12 @@ need_root() {
 }
 
 cmd_scan() {
+  need_root scan
   echo "=== Block Devices & Filesystems ==="
   lsblk -o NAME,SIZE,TYPE,TRAN,FSTYPE,LABEL,UUID,MOUNTPOINT,MODEL
   echo ""
   echo "=== Partition Tables ==="
-  for d in /dev/nvme[0-9]n[0-9] /dev/sd[a-z] /dev/vd[a-z]; do
+  for d in /dev/nvme[0-9]n[0-9] /dev/sd[a-z] /dev/mmcblk[0-9] /dev/vd[a-z]; do
     [ -b "$d" ] || continue
     echo "--- $d ---"
     parted -s "$d" print 2>/dev/null || fdisk -l "$d" 2>/dev/null | head -n 20 || true
@@ -39,7 +41,7 @@ cmd_scan() {
 cmd_health() {
   need_root health
   echo "=== Physical Drive Health (SMART / NVMe) ==="
-  for d in /dev/nvme[0-9]n[0-9] /dev/sd[a-z]; do
+  for d in /dev/nvme[0-9]n[0-9] /dev/sd[a-z] /dev/mmcblk[0-9] /dev/vd[a-z]; do
     [ -b "$d" ] || continue
     echo ">>> $d"
     smartctl -i -H "$d" 2>/dev/null | grep -E 'Model|Serial|Capacity|overall-health|SMART Health' || true
@@ -55,14 +57,19 @@ cmd_health() {
 cmd_mount_ro() {
   need_root mount-ro
   mkdir -p "$MOUNT_BASE"
-  while IFS=' ' read -r dev fstype label; do
-    [ -n "$dev" ] || continue
-    [ -n "$fstype" ] || continue
+  # Parse key=value output from lsblk -P so empty FSTYPE/LABEL fields never shift columns
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    NAME="" FSTYPE="" LABEL=""
+    eval "$line"
+    dev="$NAME"
+    fstype="$FSTYPE"
+    label="$LABEL"
+    [ -n "$dev" ] && [ -n "$fstype" ] || continue
     case "$fstype" in
       ntfs|ext4|ext3|ext2|btrfs|xfs|vfat|exfat) ;;
       *) continue ;;
     esac
-    # Skip Hermes Angel USB partitions and already-mounted partitions
     case "${label:-}" in
       HERMESANGEL|HERMES_ANGEL|ANGEL_EFI|ANGEL_LIVE|writable|casper-rw|Ventoy|VTOYEFI) continue ;;
     esac
@@ -72,15 +79,24 @@ cmd_mount_ro() {
     base="$(basename "$dev")"
     mp="${MOUNT_BASE}/${base}"
     mkdir -p "$mp"
-    if [ "$fstype" = "ntfs" ]; then
-      mount -t ntfs-3g -o ro,remove_hiberfile=0 "$dev" "$mp" 2>/dev/null || mount -o ro "$dev" "$mp" 2>/dev/null || rmdir "$mp" 2>/dev/null || true
-    else
-      mount -o ro "$dev" "$mp" 2>/dev/null || rmdir "$mp" 2>/dev/null || true
-    fi
+    case "$fstype" in
+      ntfs)
+        mount -t ntfs-3g -o ro,norecover "$dev" "$mp" 2>/dev/null || mount -o ro "$dev" "$mp" 2>/dev/null || rmdir "$mp" 2>/dev/null || true
+        ;;
+      ext3|ext4)
+        mount -o ro,noload "$dev" "$mp" 2>/dev/null || rmdir "$mp" 2>/dev/null || true
+        ;;
+      xfs|btrfs)
+        mount -o ro,norecovery "$dev" "$mp" 2>/dev/null || rmdir "$mp" 2>/dev/null || true
+        ;;
+      *)
+        mount -o ro "$dev" "$mp" 2>/dev/null || rmdir "$mp" 2>/dev/null || true
+        ;;
+    esac
     if findmnt -rn "$mp" >/dev/null 2>&1; then
       echo "[mounted RO] $dev ($fstype, label='${label:-}') -> $mp"
     fi
-  done < <(lsblk -rnpo NAME,FSTYPE,LABEL)
+  done < <(lsblk -P -p -o NAME,FSTYPE,LABEL)
 }
 
 cmd_umount() {
@@ -97,6 +113,7 @@ cmd_umount() {
 }
 
 cmd_inspect_win() {
+  need_root inspect-win
   echo "=== Checking Mounted Target Partitions for Windows ==="
   local found=0
   for mp in "${MOUNT_BASE}"/*; do
@@ -112,13 +129,14 @@ cmd_inspect_win() {
       echo "  Minidumps: none"
     fi
     if [ -d "$mp/Windows/System32/winevt/Logs" ]; then
-      echo "  Event Logs dir exists ($(ls -1 "$mp/Windows/System32/winevt/Logs" | wc -l) files)"
+      ev_count="$(ls -1 "$mp/Windows/System32/winevt/Logs" 2>/dev/null | wc -l || echo 0)"
+      echo "  Event Logs dir exists (${ev_count} files)"
     fi
   done
   if [ "$found" -eq 0 ]; then
     echo "No mounted Windows installations found under ${MOUNT_BASE}. Run 'angel-rescue mount-ro' first."
     echo "Checking for BitLocker encrypted partitions:"
-    blkid | grep -i bitlocker || echo "  (none detected)"
+    blkid 2>/dev/null | grep -i bitlocker || echo "  (none detected)"
   fi
 }
 

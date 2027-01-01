@@ -1,23 +1,24 @@
-﻿<#
+<#
 .SYNOPSIS
-  Hermes Angel — Cross-Platform Passphrase-Locked Token Vault (Windows / .NET)
+  Hermes Angel - Cross-Platform Passphrase-Locked Token Vault (Windows / .NET)
 .DESCRIPTION
   Encrypts/decrypts HermesAngel\data\hermes-home\gateway-connection-tokens.json
   using the cross-platform HAVAULT1 format:
     - KDF:    PBKDF2-HMAC-SHA256 (600,000 iterations, 32-byte random salt -> 64-byte key split)
     - Cipher: AES-256-CBC (PKCS7, 16-byte random IV)
-    - Auth:   HMAC-SHA256 (Encrypt-then-MAC, constant-time verification)
+    - Auth:   HMAC-SHA256 (Encrypt-then-MAC, strict field-length & constant-time verification)
   Bit-for-bit interoperable with HermesAngel\vault\vault.sh on Linux, macOS, and Rescue OS.
   Zero external dependencies (uses built-in Windows .NET System.Security.Cryptography).
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet("menu", "status", "lock", "unlock", "decrypt", "encrypt", "change-passphrase", "wipe")]
+    [ValidateSet("menu", "status", "lock", "unlock", "decrypt", "encrypt", "verify", "change-passphrase", "wipe")]
     [string]$Action = "menu",
     [string]$HermesHome = "",
     [string]$InFile = "",
     [string]$OutFile = "",
     [System.Security.SecureString]$PassphraseSecure = $null,
+    [System.Security.SecureString]$OldPassphraseSecure = $null,
     [switch]$RemoveVault,
     [switch]$Force,
     [switch]$Console
@@ -25,7 +26,6 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# Resolve default HERMES_HOME relative to HermesAngel\vault\vault.ps1 (or src\vault\vault.ps1)
 if (-not $HermesHome) {
     if ($env:HERMES_HOME) {
         $HermesHome = $env:HERMES_HOME
@@ -48,6 +48,11 @@ function ConvertFrom-SecureStringToBytes([System.Security.SecureString]$sec) {
     } finally {
         [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
     }
+}
+
+function Get-SecureStringCharLength([System.Security.SecureString]$sec) {
+    if ($null -eq $sec) { return 0 }
+    return $sec.Length
 }
 
 function Get-RandomBytes([int]$count) {
@@ -150,6 +155,11 @@ function Unprotect-VaultJson([string]$jsonText, [byte[]]$pwBytes) {
     $ct   = [Convert]::FromBase64String($obj.ciphertext_b64)
     $mac  = [Convert]::FromBase64String($obj.mac_b64)
 
+    # Strict field-length validation BEFORE key derivation, MAC, or AES (prevents IV/salt boundary shifting)
+    if ($salt.Length -ne 32 -or $iv.Length -ne 16 -or $mac.Length -ne 32 -or $ct.Length -lt 16 -or ($ct.Length % 16) -ne 0) {
+        throw "Corrupted vault field lengths."
+    }
+
     $keys = Get-DerivedKeys -pwBytes $pwBytes -salt $salt -iterations $iterations
     try {
         $expectedMac = Compute-VaultMac -macKey $keys.MacKey -iterations $iterations -salt $salt -iv $iv -ct $ct
@@ -179,25 +189,57 @@ function Unprotect-VaultJson([string]$jsonText, [byte[]]$pwBytes) {
 }
 
 function Write-AtomicFile([string]$path, [byte[]]$bytes) {
-    $dir = Split-Path $path -Parent
-    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
-    $tmp = "$path.tmp.$([Guid]::NewGuid().ToString('N').Substring(0,8))"
-    [System.IO.File]::WriteAllBytes($tmp, $bytes)
+    $fullPath = [System.IO.Path]::GetFullPath($path)
+    $dir = [System.IO.Path]::GetDirectoryName($fullPath)
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) {
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    }
+    $tag = [Guid]::NewGuid().ToString("N").Substring(0, 8)
+    $tmp = "$fullPath.tmp.$tag"
+    $bak = "$fullPath.bak.$tag"
+
+    # Write & flush temp file to physical media before swapping
+    $fs = New-Object System.IO.FileStream(
+        $tmp,
+        [System.IO.FileMode]::CreateNew,
+        [System.IO.FileAccess]::Write,
+        [System.IO.FileShare]::None,
+        65536,
+        [System.IO.FileOptions]::WriteThrough
+    )
     try {
-        if (Test-Path $path) {
-            Remove-Item -Force $path
+        $fs.Write($bytes, 0, $bytes.Length)
+        $fs.Flush($true)
+    } finally {
+        $fs.Dispose()
+    }
+
+    $movedOrig = $false
+    try {
+        if (Test-Path -LiteralPath $fullPath) {
+            [System.IO.File]::Move($fullPath, $bak)
+            $movedOrig = $true
         }
-        Move-Item -Force $tmp $path
+        [System.IO.File]::Move($tmp, $fullPath)
+        if ($movedOrig -and (Test-Path -LiteralPath $bak)) {
+            Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue
+        }
     } catch {
-        Remove-Item -Force -ErrorAction SilentlyContinue $tmp
+        # Restore original file if it was moved aside and swap failed
+        if ($movedOrig -and (Test-Path -LiteralPath $bak) -and -not (Test-Path -LiteralPath $fullPath)) {
+            try { [System.IO.File]::Move($bak, $fullPath) } catch {}
+        }
+        if ((Test-Path -LiteralPath $tmp) -and (Test-Path -LiteralPath $fullPath)) {
+            Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        }
         throw
     }
 }
 
 function Remove-FileSecure([string]$path) {
-    if (-not (Test-Path $path)) { return }
+    if (-not (Test-Path -LiteralPath $path)) { return }
     try {
-        $len = (Get-Item $path).Length
+        $len = (Get-Item -LiteralPath $path).Length
         if ($len -gt 0) {
             $zeros = New-Object byte[] ([Math]::Min($len, 65536))
             $fs = [System.IO.File]::Open($path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Write)
@@ -208,27 +250,24 @@ function Remove-FileSecure([string]$path) {
                     $fs.Write($zeros, 0, $chunk)
                     $rem -= $chunk
                 }
-                $fs.Flush()
+                $fs.Flush($true)
             } finally {
                 $fs.Dispose()
             }
         }
-    } catch {
-        # Best-effort overwrite before unlink
-    }
-    Remove-Item -Force -ErrorAction SilentlyContinue $path
+    } catch {}
+    Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
 }
 
 function Read-NewPassphraseSecure() {
     while ($true) {
         $p1 = Read-Host "Enter NEW vault passphrase (min 6 chars)" -AsSecureString
-        $b1 = ConvertFrom-SecureStringToBytes $p1
-        if ($b1.Length -lt 6) {
-            [Array]::Clear($b1, 0, $b1.Length)
+        if ((Get-SecureStringCharLength $p1) -lt 6) {
             Write-Host "Passphrase must be at least 6 characters. Try again." -ForegroundColor Yellow
             continue
         }
         $p2 = Read-Host "Confirm NEW vault passphrase" -AsSecureString
+        $b1 = ConvertFrom-SecureStringToBytes $p1
         $b2 = ConvertFrom-SecureStringToBytes $p2
         $match = Test-ConstantTimeEquals $b1 $b2
         [Array]::Clear($b1, 0, $b1.Length)
@@ -239,8 +278,8 @@ function Read-NewPassphraseSecure() {
 }
 
 function Get-VaultState() {
-    $hasPlain = Test-Path $PlainPath
-    $hasVault = Test-Path $VaultPath
+    $hasPlain = Test-Path -LiteralPath $PlainPath
+    $hasVault = Test-Path -LiteralPath $VaultPath
     if ($hasVault -and $hasPlain) { return "MIXED" }
     if ($hasVault)                { return "LOCKED" }
     if ($hasPlain)                { return "PLAINTEXT" }
@@ -248,11 +287,12 @@ function Get-VaultState() {
 }
 
 function Invoke-Lock([System.Security.SecureString]$secPass, [string]$srcPath, [string]$dstPath, [bool]$deleteSrc) {
-    if (-not (Test-Path $srcPath)) {
+    if (-not (Test-Path -LiteralPath $srcPath)) {
         throw "No saved token file found to encrypt at: $srcPath"
     }
     $pwBytes = ConvertFrom-SecureStringToBytes $secPass
     try {
+        if ($pwBytes.Length -eq 0) { throw "Passphrase cannot be empty." }
         $plain = [System.IO.File]::ReadAllBytes($srcPath)
         try {
             $json = Protect-VaultBytes -plainBytes $plain -pwBytes $pwBytes
@@ -269,7 +309,7 @@ function Invoke-Lock([System.Security.SecureString]$secPass, [string]$srcPath, [
 }
 
 function Invoke-Decrypt([System.Security.SecureString]$secPass, [string]$srcVault, [string]$dstPlain, [bool]$removeVaultAfter) {
-    if (-not (Test-Path $srcVault)) {
+    if (-not (Test-Path -LiteralPath $srcVault)) {
         throw "Vault file not found: $srcVault"
     }
     $pwBytes = ConvertFrom-SecureStringToBytes $secPass
@@ -291,8 +331,21 @@ function Invoke-Decrypt([System.Security.SecureString]$secPass, [string]$srcVaul
 
 switch ($Action) {
     "status" {
-        $st = Get-VaultState
-        Write-Host $st
+        # Emit on Success stream (Write-Output), NEVER Write-Host, so GUI & callers capture it cleanly!
+        Write-Output (Get-VaultState)
+        exit 0
+    }
+    "verify" {
+        $src = if ($InFile) { $InFile } else { $VaultPath }
+        if (-not (Test-Path -LiteralPath $src)) { throw "Vault file not found: $src" }
+        $sec = if ($PassphraseSecure) { $PassphraseSecure } else { Read-Host "Enter vault passphrase" -AsSecureString }
+        $pwBytes = ConvertFrom-SecureStringToBytes $sec
+        try {
+            $plain = Unprotect-VaultJson -jsonText ([System.IO.File]::ReadAllText($src, [System.Text.Encoding]::UTF8)) -pwBytes $pwBytes
+            [Array]::Clear($plain, 0, $plain.Length)
+        } finally {
+            [Array]::Clear($pwBytes, 0, $pwBytes.Length)
+        }
         exit 0
     }
     "encrypt" {
@@ -329,16 +382,17 @@ switch ($Action) {
         exit 0
     }
     "change-passphrase" {
-        if (-not (Test-Path $VaultPath)) { throw "No vault exists at $VaultPath" }
-        $oldSec = Read-Host "Enter CURRENT vault passphrase" -AsSecureString
+        if (-not (Test-Path -LiteralPath $VaultPath)) { throw "No vault exists at $VaultPath" }
+        $oldSec = if ($OldPassphraseSecure) { $OldPassphraseSecure } else { Read-Host "Enter CURRENT vault passphrase" -AsSecureString }
         $oldBytes = ConvertFrom-SecureStringToBytes $oldSec
         try {
             Write-Host "[Hermes Angel Vault] Verifying current passphrase..." -ForegroundColor Cyan
             $plain = Unprotect-VaultJson -jsonText ([System.IO.File]::ReadAllText($VaultPath, [System.Text.Encoding]::UTF8)) -pwBytes $oldBytes
             try {
-                $newSec = Read-NewPassphraseSecure
+                $newSec = if ($PassphraseSecure) { $PassphraseSecure } else { Read-NewPassphraseSecure }
                 $newBytes = ConvertFrom-SecureStringToBytes $newSec
                 try {
+                    if ($newBytes.Length -eq 0) { throw "New passphrase cannot be empty." }
                     Write-Host "[Hermes Angel Vault] Re-encrypting vault with new passphrase..." -ForegroundColor Cyan
                     $newJson = Protect-VaultBytes -plainBytes $plain -pwBytes $newBytes
                     Write-AtomicFile -path $VaultPath -bytes ([System.Text.Encoding]::UTF8.GetBytes($newJson))
@@ -370,7 +424,7 @@ switch ($Action) {
     }
     "menu" {
         $uiScript = Join-Path $PSScriptRoot "vault-ui.ps1"
-        if ((-not $Console) -and (Test-Path $uiScript)) {
+        if ((-not $Console) -and (Test-Path -LiteralPath $uiScript)) {
             . $uiScript
             if (Show-AngelVaultManagerDialog -VaultScript $PSCommandPath -HermesHome $HermesHome) {
                 exit 0
@@ -409,9 +463,7 @@ switch ($Action) {
                         Write-Host "SUCCESS: Your Hermes Cloud login is now passphrase-locked on this USB!" -ForegroundColor Green
                     }
                 }
-                "2" {
-                    & $PSCommandPath -Action change-passphrase -HermesHome $HermesHome
-                }
+                "2" { & $PSCommandPath -Action change-passphrase -HermesHome $HermesHome }
                 "3" {
                     if ($state -ne "LOCKED" -and $state -ne "MIXED") {
                         Write-Host "No encrypted vault found." -ForegroundColor Yellow
@@ -419,9 +471,7 @@ switch ($Action) {
                         & $PSCommandPath -Action unlock -HermesHome $HermesHome
                     }
                 }
-                "4" {
-                    & $PSCommandPath -Action wipe -HermesHome $HermesHome
-                }
+                "4" { & $PSCommandPath -Action wipe -HermesHome $HermesHome }
                 default { Write-Host "Exiting." }
             }
         } catch {

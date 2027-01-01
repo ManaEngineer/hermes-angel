@@ -111,6 +111,7 @@
   "ubuntu_iso": {
     "version": "24.04.5",
     "filename": "ubuntu-24.04.5.1-desktop-amd64.iso",
-    "url": "https://releases.ubuntu.com/24.04.5/ubuntu-24.04.5.1-desktop-amd64.iso"
+    "url": "https://releases.ubuntu.com/24.04.5/ubuntu-24.04.5.1-desktop-amd64.iso",
+    "sha256": "4da4a0c9035da8e68a59a838674f403f0a54472c78a83b4fb7f78d03588f85a7"
   }
 }

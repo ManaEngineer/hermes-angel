@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Hermes Angel — Cross-Platform Linux & macOS Diagnostic Triage Collector
+# Read-only hardware, SMART/NVMe, network, process (no CLI args/secrets!), and error log collector.
 set -uo pipefail
 
 TS="$(date +%Y%m%d-%H%M%S)"
@@ -18,7 +19,11 @@ else
 fi
 
 REPORT_DIR="${OUT_ROOT}/${HOST}-${TS}"
-mkdir -p "$REPORT_DIR"
+if ! mkdir -p "$REPORT_DIR" 2>/dev/null; then
+  OUT_ROOT="${HOME}/hermes-angel-reports"
+  REPORT_DIR="${OUT_ROOT}/${HOST}-${TS}"
+  mkdir -p "$REPORT_DIR"
+fi
 MD="${REPORT_DIR}/triage-report.md"
 
 LIVE_MODE="no"
@@ -50,7 +55,7 @@ have() { command -v "$1" >/dev/null 2>&1; }
   echo "## Hardware & Thermals"
   echo '```'
   if [ "$OS" = "Linux" ]; then
-    have lscpu && lscpu | grep -E 'Model name|Socket|Core|Thread|CPU\(s\):|Architecture' || true
+    have lscpu && LC_ALL=C lscpu | grep -E 'Model name|Socket|Core|Thread|CPU\(s\):|Architecture' || true
     echo "--- Memory ---"
     free -h 2>/dev/null || true
     echo "--- GPUs / PCI ---"
@@ -74,10 +79,27 @@ have() { command -v "$1" >/dev/null 2>&1; }
     if have smartctl; then
       echo ""
       echo "--- SMART Health Summary ---"
-      for dev in /dev/sd[a-z] /dev/nvme[0-9]n[0-9]; do
-        [ -e "$dev" ] || continue
+      SMART_CMD=""
+      if [ "$(id -u)" -eq 0 ]; then
+        SMART_CMD="smartctl"
+      elif sudo -n true 2>/dev/null; then
+        SMART_CMD="sudo -n smartctl"
+      fi
+      for dev in /dev/sd[a-z] /dev/nvme[0-9]n[0-9] /dev/mmcblk[0-9]; do
+        [ -b "$dev" ] || continue
         echo ">>> $dev"
-        (smartctl -H -A "$dev" 2>/dev/null || sudo -n smartctl -H -A "$dev" 2>/dev/null || echo "  (requires root)") | grep -iE 'overall-health|Temperature|Percentage Used|Media and Data|Reallocated|Pending|Uncorrectable|Power_On|Available Spare' | head -n 15
+        if [ -z "$SMART_CMD" ]; then
+          echo "  (requires root privileges to read SMART)"
+        else
+          # Ignore smartctl bitmask exit codes (failing drives return non-zero even on valid output)
+          raw="$($SMART_CMD -H -A "$dev" 2>/dev/null || true)"
+          filtered="$(printf '%s\n' "$raw" | grep -iE 'overall-health|Temperature|Percentage Used|Media and Data|Reallocated|Pending|Uncorrectable|Power_On|Available Spare' | head -n 15 || true)"
+          if [ -n "$filtered" ]; then
+            printf '%s\n' "$filtered"
+          else
+            echo "  (SMART not supported or unavailable on this device)"
+          fi
+        fi
       done
     fi
   elif [ "$OS" = "Darwin" ]; then
@@ -89,14 +111,21 @@ have() { command -v "$1" >/dev/null 2>&1; }
 
   echo "## Network & Connectivity"
   echo '```'
-  if ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1; then
+  # macOS BSD ping uses -W in milliseconds, Linux iputils ping uses -W in seconds!
+  PING_OK=0
+  if [ "$OS" = "Darwin" ]; then
+    ping -c 1 -W 2000 1.1.1.1 >/dev/null 2>&1 && PING_OK=1
+  else
+    ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1 && PING_OK=1
+  fi
+  if [ "$PING_OK" -eq 1 ]; then
     echo "Internet IPv4 (1.1.1.1): OK"
   else
     echo "Internet IPv4 (1.1.1.1): FAILED"
   fi
   if have getent && getent hosts nousresearch.com >/dev/null 2>&1; then
     echo "DNS (nousresearch.com): OK"
-  elif have dscacheutil && dscacheutil -q host -a name nousresearch.com | grep -q ip_address; then
+  elif have dscacheutil && dscacheutil -q host -a name nousresearch.com 2>/dev/null | grep -qE 'ip_address|ipv6_address'; then
     echo "DNS (nousresearch.com): OK"
   else
     echo "DNS (nousresearch.com): FAILED"
@@ -114,12 +143,12 @@ have() { command -v "$1" >/dev/null 2>&1; }
   echo '```'
   echo ""
 
-  echo "## Top Processes (Memory & CPU)"
+  echo "## Top Processes (Memory — Process Names Only, No CLI Secrets)"
   echo '```'
   if [ "$OS" = "Linux" ]; then
-    ps aux --sort=-%mem | head -n 16
+    ps -eo user,pid,%cpu,%mem,rss,comm --sort=-%mem 2>/dev/null | head -n 16
   else
-    ps aux -m | head -n 16
+    ps -eo user,pid,%cpu,%mem,rss,comm -m 2>/dev/null | head -n 16
   fi
   echo '```'
   echo ""

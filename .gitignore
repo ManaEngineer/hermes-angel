@@ -19,6 +19,13 @@ build/
 # Diagnostic reports (never commit machine telemetry!)
 reports/
 
+# Saved credentials, encrypted vaults & local runtime data (NEVER commit!)
+gateway-connection-tokens.json
+*.vault
+.vault-prompt-dismissed
+src/data/
+src/launchers/data/
+
 # Python & OS clutter
 __pycache__/
 *.py[cod]

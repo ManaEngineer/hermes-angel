@@ -1,8 +1,8 @@
-﻿<#
+<#
 .SYNOPSIS
   End-to-end verification suite for the standalone, Ventoy-free Hermes Angel USB stick.
-  Reads expected versions dynamically from versions.json and runs a non-destructive smoke test
-  (never deletes existing saved logins in HERMES_HOME).
+  Reads expected tool versions from USB manifest.json (fallback versions.json) and runs a
+  non-destructive smoke test (never touches saved logins or fails on hosts with existing Hermes Light).
 #>
 [CmdletBinding()]
 param(
@@ -15,10 +15,17 @@ $driveLetter = $UsbDrive.TrimEnd('\', ':')
 $usb = "${driveLetter}:\"
 $repoRoot = Split-Path $PSScriptRoot -Parent
 $versions = Get-Content (Join-Path $repoRoot "versions.json") -Raw | ConvertFrom-Json
-$gitVer = $versions.tools.git.version
-$cuaVer = $versions.tools.cua_driver.version
-$rgVer  = $versions.tools.ripgrep.version
-$cuaMacArchive = $versions.tools.cua_driver.artifacts.'mac-arm64'.filename
+$usbManifestPath = Join-Path $usb "HermesAngel\manifest.json"
+if (Test-Path -LiteralPath $usbManifestPath) {
+    $usbManifest = Get-Content -LiteralPath $usbManifestPath -Raw | ConvertFrom-Json
+    $gitVer = $usbManifest.tools.git
+    $cuaVer = $usbManifest.tools.cua_driver
+    $rgVer  = $usbManifest.tools.ripgrep
+} else {
+    $gitVer = $versions.tools.git.version
+    $cuaVer = $versions.tools.cua_driver.version
+    $rgVer  = $versions.tools.ripgrep.version
+}
 $failures = New-Object System.Collections.Generic.List[string]
 
 function Check($label, [bool]$cond, $detail = "") {
@@ -31,18 +38,18 @@ function Check($label, [bool]$cond, $detail = "") {
 }
 
 function Find-LightExe([string]$appDir) {
-    return Get-ChildItem -Path $appDir -Filter "*.exe" -File -ErrorAction SilentlyContinue |
+    return Get-ChildItem -LiteralPath $appDir -Filter "*.exe" -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -match '^(hermes[- ]?light.*\.exe)$' } |
         Select-Object -First 1
 }
 
 Write-Host "=================================================================" -ForegroundColor Cyan
-Write-Host "  HERMES ANGEL — NATIVE VENTOY-FREE USB VERIFICATION SUITE" -ForegroundColor Cyan
+Write-Host "  HERMES ANGEL - NATIVE VENTOY-FREE USB VERIFICATION SUITE" -ForegroundColor Cyan
 Write-Host "=================================================================" -ForegroundColor Cyan
 
 # 1. Verify clean 4-partition native GPT layout (ZERO Ventoy!)
 $disk = Get-Disk -Number $DiskNumber
-$parts = Get-Partition -DiskNumber $DiskNumber | Sort-Object PartitionNumber
+$parts = @(Get-Partition -DiskNumber $DiskNumber | Sort-Object PartitionNumber)
 $vol = Get-Volume -DriveLetter $driveLetter
 
 Check "Disk $DiskNumber is GPT Removable USB" ($disk.BusType -eq "USB" -and $disk.PartitionStyle -eq "GPT") "$($disk.FriendlyName)"
@@ -54,19 +61,14 @@ Check "Partition 4 is hidden Linux writable persistence partition" (($parts[3].G
 Check "No Ventoy directory or ISO clutter on $usb" ((-not (Test-Path (Join-Path $usb "ventoy"))) -and (-not (Test-Path (Join-Path $usb $versions.ubuntu_iso.filename))))
 
 # 2. Clean USB root (1 launcher per OS) & Advanced folder
-foreach ($f in @(
-    "Hermes-Angel-Windows.bat",
-    "Hermes-Angel-macOS.command",
-    "Hermes-Angel-Linux.sh"
-)) {
-    $p = Join-Path $usb $f
-    Check "USB root launcher: $f" (Test-Path $p)
+foreach ($f in @("Hermes-Angel-Windows.bat", "Hermes-Angel-macOS.command", "Hermes-Angel-Linux.sh")) {
+    Check "USB root launcher: $f" (Test-Path -LiteralPath (Join-Path $usb $f))
 }
-$rootItems = (Get-ChildItem $usb).Count
+$rootItems = (Get-ChildItem -LiteralPath $usb).Count
 Check "USB root is clutter-free (<= 4 items)" ($rootItems -le 4) "count=$rootItems"
 
-# 3. Portable platform binaries, advanced launchers & pre-staged Light tools
-$win64Exe = Find-LightExe (Join-Path $usb "HermesAngel\bin\win-x64\app")
+# 3. Portable platform binaries, advanced launchers, vault & pre-staged Light tools
+$win64Exe  = Find-LightExe (Join-Path $usb "HermesAngel\bin\win-x64\app")
 $winArmExe = Find-LightExe (Join-Path $usb "HermesAngel\bin\win-arm64\app")
 Check "Staged Windows x64 Hermes Light executable" ($null -ne $win64Exe) $(if($win64Exe){$win64Exe.Name})
 Check "Staged Windows ARM64 Hermes Light executable" ($null -ne $winArmExe) $(if($winArmExe){$winArmExe.Name})
@@ -97,7 +99,6 @@ foreach ($rel in @(
     "HermesAngel\tools\linux-x64\cua-driver-$cuaVer\cua-driver",
     "HermesAngel\tools\linux-x64\ripgrep-$rgVer\rg",
     "HermesAngel\tools\linux-arm64\cua-driver-$cuaVer\cua-driver",
-    "HermesAngel\tools\mac-arm64\$cuaMacArchive",
     "HermesAngel\diagnostics\angel-diag.ps1",
     "HermesAngel\diagnostics\angel-diag.sh",
     "HermesAngel\diagnostics\angel-rescue.sh",
@@ -106,8 +107,10 @@ foreach ($rel in @(
     "HermesAngel\skills\hermes-angel-troubleshooter\SKILL.md",
     "HermesAngel\manifest.json"
 )) {
-    Check "Staged asset: $rel" (Test-Path (Join-Path $usb $rel))
+    Check "Staged asset: $rel" (Test-Path -LiteralPath (Join-Path $usb $rel))
 }
+$macCuaArchive = Get-ChildItem -LiteralPath (Join-Path $usb "HermesAngel\tools\mac-arm64") -Filter "cua-driver-rs-*-darwin-universal.tar.gz" -ErrorAction SilentlyContinue | Select-Object -First 1
+Check "Staged macOS cua-driver archive" ($null -ne $macCuaArchive) $(if($macCuaArchive){$macCuaArchive.Name})
 
 # 4. Pure LF line endings on POSIX scripts
 foreach ($rel in @(
@@ -122,20 +125,29 @@ foreach ($rel in @(
     Check "LF line endings: $rel" (-not ($bytes -contains 13))
 }
 
-# 5. Live Diagnostics Triage straight off USB
+# 5. Live Diagnostics Triage straight off USB (verify BOM-free JSON!)
 $diagTestOut = Join-Path $repoRoot "build\verify-diag-out"
-if (Test-Path $diagTestOut) { Remove-Item -Recurse -Force $diagTestOut }
+if (Test-Path -LiteralPath $diagTestOut) { Remove-Item -LiteralPath $diagTestOut -Recurse -Force }
 & (Join-Path $usb "HermesAngel\diagnostics\angel-diag.ps1") -OutputRoot $diagTestOut
-$mdReport = Get-ChildItem -Recurse -Filter "triage-report.md" $diagTestOut | Select-Object -First 1
-$jsReport = Get-ChildItem -Recurse -Filter "triage-report.json" $diagTestOut | Select-Object -First 1
+$mdReport = Get-ChildItem -LiteralPath $diagTestOut -Recurse -Filter "triage-report.md" | Select-Object -First 1
+$jsReport = Get-ChildItem -LiteralPath $diagTestOut -Recurse -Filter "triage-report.json" | Select-Object -First 1
 Check "Diagnostics Markdown report generated" ($null -ne $mdReport -and $mdReport.Length -gt 500)
-Check "Diagnostics JSON report valid" ($null -ne $jsReport -and ($null -ne (Get-Content $jsReport.FullName -Raw | ConvertFrom-Json)))
-Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $diagTestOut
+$jsBytes = if ($jsReport) { [System.IO.File]::ReadAllBytes($jsReport.FullName) } else { @() }
+$noBom = ($jsBytes.Length -ge 3) -and -not ($jsBytes[0] -eq 0xEF -and $jsBytes[1] -eq 0xBB -and $jsBytes[2] -eq 0xBF)
+Check "Diagnostics JSON report valid & BOM-free" ($null -ne $jsReport -and $noBom -and ($null -ne (Get-Content -LiteralPath $jsReport.FullName -Raw | ConvertFrom-Json)))
+Remove-Item -LiteralPath $diagTestOut -Recurse -Force -ErrorAction SilentlyContinue
 
 # 6. Non-destructive Live Portable Launch Smoke Test directly off exFAT HERMESANGEL USB!
-# Uses a scratch HERMES_HOME + userData copy so any saved logins on the USB are NEVER touched.
+$hostWatch = @(
+    "$env:APPDATA\Hermes Light Canary",
+    "$env:APPDATA\HermesLight",
+    "$env:LOCALAPPDATA\hermes"
+)
+$preExistingHostDirs = @{}
+foreach ($p in $hostWatch) { $preExistingHostDirs[$p] = (Test-Path -LiteralPath $p) }
+
 $smokeRoot = Join-Path $repoRoot "build\verify-smoke-tmp"
-if (Test-Path $smokeRoot) { Remove-Item -Recurse -Force $smokeRoot }
+if (Test-Path -LiteralPath $smokeRoot) { Remove-Item -LiteralPath $smokeRoot -Recurse -Force }
 $smokeHH  = Join-Path $smokeRoot "hermes-home"
 $smokeUD  = Join-Path $smokeRoot "user-data"
 $smokeTmp = Join-Path $smokeRoot "tmp"
@@ -149,8 +161,6 @@ $psi.FileName = $exe
 $psi.Arguments = "--no-sandbox `"--user-data-dir=$smokeUD`""
 $psi.WorkingDirectory = Split-Path $exe -Parent
 $psi.UseShellExecute = $false
-$psi.RedirectStandardOutput = $true
-$psi.RedirectStandardError = $true
 $psi.EnvironmentVariables["HERMES_HOME"] = $smokeHH
 $psi.EnvironmentVariables["HERMES_DESKTOP_USER_DATA_DIR"] = $smokeUD
 $psi.EnvironmentVariables["HERMES_DESKTOP_TMPDIR"] = $smokeTmp
@@ -161,8 +171,8 @@ $bootedChoice = $false
 for ($i = 0; $i -lt 20; $i++) {
     Start-Sleep -Seconds 1
     if ($proc.HasExited) { break }
-    if (Test-Path $logPath) {
-        $lt = Get-Content $logPath -Raw -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $logPath) {
+        $lt = Get-Content -LiteralPath $logPath -Raw -ErrorAction SilentlyContinue
         if ($lt -match "bootstrap\.choice") { $bootedChoice = $true; break }
     }
 }
@@ -173,23 +183,24 @@ if ($alive) {
     if (-not $proc.HasExited) { $proc.Kill() }
 }
 
+$newHostFootprint = $false
+foreach ($p in $hostWatch) {
+    if (-not $preExistingHostDirs[$p] -and (Test-Path -LiteralPath $p)) { $newHostFootprint = $true }
+}
+
 Check "Hermes Light booted cleanly directly off HERMESANGEL exFAT USB" $alive
 Check "Desktop log reached bootstrap.choice" $bootedChoice
-Check "Shared gateway-connections.json created in isolated HERMES_HOME" (Test-Path (Join-Path $smokeHH "gateway-connections.json"))
-Check "Zero host AppData/LocalAppData footprint" (
-    (-not (Test-Path "$env:APPDATA\Hermes Light Canary")) -and
-    (-not (Test-Path "$env:APPDATA\HermesLight")) -and
-    (-not (Test-Path "$env:LOCALAPPDATA\hermes"))
-)
+Check "Shared gateway-connections.json created in isolated HERMES_HOME" (Test-Path -LiteralPath (Join-Path $smokeHH "gateway-connections.json"))
+Check "Zero new host AppData/LocalAppData footprint" (-not $newHostFootprint)
 
-$bashVer = & (Join-Path $ud "light-tools\git-$gitVer\bin\bash.exe") --version 2>&1 | Select-Object -First 1
-$rgVerOut = & (Join-Path $ud "light-ripgrep\rg.exe") --version 2>&1 | Select-Object -First 1
+$bashVer   = & (Join-Path $ud "light-tools\git-$gitVer\bin\bash.exe") --version 2>&1 | Select-Object -First 1
+$rgVerOut  = & (Join-Path $ud "light-ripgrep\rg.exe") --version 2>&1 | Select-Object -First 1
 $cuaVerOut = & (Join-Path $ud "light-tools\cua-driver-$cuaVer\cua-driver.exe") --version 2>&1 | Select-Object -First 1
 Check "USB Portable Git Bash executes cleanly" ($bashVer -match "GNU bash") "$bashVer"
 Check "USB Pre-staged ripgrep executes cleanly" ($rgVerOut -match ([regex]::Escape("ripgrep $rgVer"))) "$rgVerOut"
 Check "USB Pre-staged cua-driver executes cleanly" ($cuaVerOut -match "cua-driver") "$cuaVerOut"
 
-Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $smokeRoot
+Remove-Item -LiteralPath $smokeRoot -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host "`n=================================================================" -ForegroundColor Cyan
 if ($failures.Count -eq 0) {

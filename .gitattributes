@@ -1,5 +1,5 @@
 # Enforce clean cross-platform line endings so Windows clones never corrupt POSIX scripts
-* text=auto
+* text=auto eol=lf
 
 # POSIX shell scripts, macOS .command launchers, systemd units, GNOME desktop entries & schemas MUST be LF
 *.sh text eol=lf

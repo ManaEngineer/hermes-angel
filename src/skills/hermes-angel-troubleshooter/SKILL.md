@@ -16,8 +16,8 @@ When the user enables **Execution on this computer** (Hermes Light's Device Brid
 
 Hermes Angel exposes portable paths and helper commands on `PATH`:
 - `ANGEL_USB_ROOT`: Root path of the Hermes Angel USB drive (when running in Portable Host Mode, or `/mnt/hermes-usb` when bridged in Live Rescue OS).
-- `ANGEL_REPORTS_DIR`: Directory where diagnostic reports are saved (`<USB>/HermesAngel/reports/` or `/var/log/hermes-angel/reports/`).
-- `angel-diag`: Instant zero-dependency full system triage collector. Runs read-only checks and writes `triage-report.md` + `triage-report.json` to `ANGEL_REPORTS_DIR` and prints the summary path.
+- `ANGEL_REPORTS_DIR`: Directory where diagnostic reports are saved (`<USB>/HermesAngel/reports/`, or `${HOME}/hermes-angel-reports/` when running without a writable USB).
+- `angel-diag`: Instant zero-dependency full system triage collector. Runs read-only checks and writes `triage-report.md` (plus `triage-report.json` on Windows) to `ANGEL_REPORTS_DIR` and prints the summary path.
 - `angel-rescue` (Live Rescue OS mode): Safely discovers internal drives, checks SMART/NVMe health, mounts Windows/Linux partitions read-only under `/mnt/target/*`, inspects offline Windows crash dumps / BitLocker / EFI boot entries.
 - `rg` (ripgrep): Pre-staged for ultra-fast log searching across large system log directories.
 - `cua-driver`: Pre-staged computer-use driver for inspecting dialogs, Device Manager, Event Viewer, or GUI errors when explicitly needed.
@@ -55,7 +55,7 @@ Hermes Angel exposes portable paths and helper commands on `PATH`:
   - Run `angel-rescue scan` and `angel-rescue health` FIRST to confirm drives are physically healthy.
   - Run `angel-rescue mount-ro` to mount internal OS partitions safely read-only.
   - Inspect `/mnt/target/*/Windows/System32/winevt/Logs/`, `/mnt/target/*/Windows/Minidump/`, `efibootmgr -v`, and partition tables (`lsblk -f`, `parted -l`).
-  - Check for BitLocker encryption (`blkid`, `dislocker` / `cryptsetup`) before attempting offline Windows repairs.
+  - Check for BitLocker encryption (`blkid`, `cryptsetup open --type bitlk`) before attempting offline Windows repairs.
 
 ### Phase 3: Guided Repair & Verification
 1. Propose the safest minimal fix first (e.g., reset network stack, roll back a faulty driver, clear corrupted cache, repair EFI entry, run DISM/SFC, free disk space).
