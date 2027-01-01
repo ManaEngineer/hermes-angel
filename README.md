@@ -1,13 +1,26 @@
-# Hermes Angel
+<p align="center">
+  <img src="docs/assets/hermes-angel-cover.jpg" alt="Hermes Angel — Plug-and-Play AI Troubleshooting USB" width="420" />
+</p>
 
-**A standalone, plug-and-play USB computer troubleshooting & rescue toolkit built on [Nous Hermes Light](https://github.com/NousResearch/hermes-agent).**
+<h1 align="center">Hermes Angel</h1>
+
+<p align="center">
+  <strong>A standalone, plug-and-play USB computer troubleshooting &amp; Secure Boot rescue toolkit powered by <a href="https://github.com/NousResearch/hermes-agent">Nous Hermes Light</a>.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/ManaEngineer/hermes-angel/actions/workflows/ci.yml"><img src="https://github.com/ManaEngineer/hermes-angel/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20UEFI%20Rescue-0ea5e9" alt="Platforms" />
+  <img src="https://img.shields.io/badge/vault-AES--256%20%2B%20HMAC--SHA256-22c55e" alt="AES-256 Vault" />
+</p>
 
 Hermes Angel turns any 16 GB+ USB flash drive into a **Ventoy-free, dual-mode AI troubleshooting stick**:
 
 1. **Run Directly Off USB Without Booting (Portable Host Mode):** Plug into any already-running **Windows 10/11 (x64 & ARM64)**, **Linux (x64 & ARM64)**, or **macOS (Apple Silicon)** computer and double-click the launcher. Zero installation, zero host AppData/keychain footprint, and pre-staged Device Bridge tools (`PortableGit`, `cua-driver`, `ripgrep`, `angel-diag`) so your remote Hermes Agent can diagnose and repair the computer immediately.
 2. **Direct-Boot Live Rescue OS (Unbootable / Broken PCs):** Boot any x86_64 PC straight from the USB stick (including **UEFI Secure Boot**, no Ventoy required) into a custom 4-layer Ubuntu 24.04.5 Rescue Desktop that auto-launches Nous Hermes Light, includes 47+ hardware/disk/network recovery tools, persists settings on a native `writable` ext4 partition, and shares `HERMES_HOME` credentials & diagnostic reports with Portable Host Mode.
 
-> **Status:** Early field-testing release (starting private prior to public launch). Hardware boot verification has passed under real QEMU + OVMF Microsoft Secure Boot emulation and Windows exFAT USB smoke testing; additional real-world hardware testing is underway.
+> **Status:** Active field-testing release. Portable Host Mode (including passphrase-locked Credential Vault & cross-PC Device Bridge) is verified on physical Windows hardware, and Direct-Boot Rescue OS is verified under QEMU + OVMF Microsoft Secure Boot emulation.
 
 ---
 

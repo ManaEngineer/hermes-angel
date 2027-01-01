@@ -66,6 +66,12 @@ function New-AngelForm([string]$Title, [int]$Width, [int]$Height) {
     $f.BackColor = $c.Bg
     $f.ForeColor = $c.Text
     $f.Font = New-Object System.Drawing.Font("Segoe UI", 9.5)
+    try {
+        $icoPath = Join-Path $PSScriptRoot "hermes-angel.ico"
+        if (Test-Path $icoPath) {
+            $f.Icon = New-Object System.Drawing.Icon($icoPath)
+        }
+    } catch {}
     $f.Add_Shown({ $this.Activate() })
     return $f
 }

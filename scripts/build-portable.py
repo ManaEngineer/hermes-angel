@@ -320,6 +320,8 @@ def stage_common(manifest: dict) -> None:
     shutil.copy2(SRC / "vault" / "vault.ps1", vault_dir / "vault.ps1")
     shutil.copy2(SRC / "vault" / "vault-ui.ps1", vault_dir / "vault-ui.ps1")
     shutil.copy2(SRC / "vault" / "relock-watcher.ps1", vault_dir / "relock-watcher.ps1")
+    if (SRC / "vault" / "hermes-angel.ico").is_file():
+        shutil.copy2(SRC / "vault" / "hermes-angel.ico", vault_dir / "hermes-angel.ico")
     copy_lf(SRC / "vault" / "vault.sh", vault_dir / "vault.sh")
 
     # Internal launchers

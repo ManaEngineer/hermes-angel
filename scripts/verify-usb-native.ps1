@@ -81,6 +81,7 @@ foreach ($rel in @(
     "HermesAngel\vault\vault.ps1",
     "HermesAngel\vault\vault-ui.ps1",
     "HermesAngel\vault\relock-watcher.ps1",
+    "HermesAngel\vault\hermes-angel.ico",
     "HermesAngel\vault\vault.sh",
     "HermesAngel\bin\win-x64\app\resources\install-stamp.json",
     "HermesAngel\bin\linux-x64\HermesLight-x86_64.AppImage",
