@@ -51,7 +51,11 @@ fi
 echo ""
 echo "[2/4] Ensuring Docker builder image & generating branding artwork..."
 docker build -t hermes-angel-builder -f "${ROOT}/Dockerfile.iso-builder" "${ROOT}"
-docker run --rm -v "${ROOT}:/work" hermes-angel-builder python3 /work/scripts/generate-branding.py
+DOCKER_USER_ARGS=()
+if [ "$(uname -s)" = "Linux" ]; then
+  DOCKER_USER_ARGS=(-u "$(id -u):$(id -g)")
+fi
+docker run --rm "${DOCKER_USER_ARGS[@]}" -v "${ROOT}:/work" hermes-angel-builder python3 /work/scripts/generate-branding.py
 
 echo ""
 echo "[3/4] Building 5-platform Portable Host Mode staging tree..."
@@ -61,7 +65,7 @@ if [ "$SKIP_RESCUE" -eq 0 ]; then
   echo ""
   echo "[4/4] Building 4-layer Secure Boot Rescue OS & native USB partition images..."
   docker run --rm -e "VERSIONS_FILE=${MANIFEST_CONT}" -v "${ROOT}:/work" hermes-angel-builder \
-    bash -c 'set -euo pipefail; bash /work/scripts/build-live-iso.sh; bash /work/scripts/build-native-usb-images.sh; bash /work/scripts/verify-linux-and-iso.sh'
+    bash -c 'set -euo pipefail; bash /work/scripts/build-live-iso.sh; bash /work/scripts/build-native-usb-images.sh --reuse-iso; bash /work/scripts/verify-linux-and-iso.sh'
 
   if [ "$RUN_QEMU" -eq 1 ]; then
     echo ""

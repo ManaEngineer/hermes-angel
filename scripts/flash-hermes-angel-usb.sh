@@ -198,10 +198,14 @@ flash_macos() {
   local rdisk="${TARGET_DISK/\/dev\/disk/\/dev\/rdisk}"
 
   if [ "$UPDATE_RESCUE_ONLY" -eq 1 ]; then
-    local p3="${rdisk}s3"
+    local s_data idx p3
+    s_data="$(diskutil list "$TARGET_DISK" | awk '/HERMESANGEL/{print $NF; exit}')"
+    [ -n "$s_data" ] || { echo "SAFETY ABORT: Could not locate HERMESANGEL partition on ${TARGET_DISK}." >&2; exit 1; }
+    idx="${s_data##*s}"
+    p3="${rdisk}s$((idx + 2))"
     [ -e "$p3" ] || { echo "SAFETY ABORT: Expected 4-partition Hermes Angel USB (${p3} not found)." >&2; exit 1; }
     echo "Updating ONLY hidden Partition 3 (${p3}, ANGEL_LIVE) on ${TARGET_DISK}..."
-    diskutil unmount "${TARGET_DISK}s3" 2>/dev/null || true
+    diskutil unmount "${TARGET_DISK}s$((idx + 2))" 2>/dev/null || true
     dd if="$LIVE_IMG" of="$p3" bs=4m
     sync
     verify_header "$LIVE_IMG" "$p3" "ANGEL_LIVE"

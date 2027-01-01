@@ -13,6 +13,7 @@
 param(
     [int]$DiskNumber = -1,
     [string]$DriveLetter = "D",
+    [string]$PythonExe = "python",
     [switch]$NoPause
 )
 
@@ -207,7 +208,7 @@ finally:
     $tmpPy = Join-Path $root "build\raw-write-usb.py"
     Set-Content -Path $tmpPy -Value $writerPy -Encoding UTF8
     try {
-        & python $tmpPy $DiskNumber $efiImg $p2Off $liveImg $p3Off $writImg $p4Off
+        & $PythonExe $tmpPy $DiskNumber $efiImg $p2Off $liveImg $p3Off $writImg $p4Off
         if ($LASTEXITCODE -ne 0) { throw "Raw partition write failed with exit code $LASTEXITCODE" }
     } finally {
         Remove-Item -Force -ErrorAction SilentlyContinue $tmpPy

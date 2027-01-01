@@ -51,7 +51,7 @@ Check "Partition 1 labeled HERMESANGEL (exFAT)" ($vol.FileSystemLabel -eq "HERME
 Check "Partition 2 is hidden GPT EFI System Partition" (($parts[1].GptType -eq "{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}") -and (-not $parts[1].DriveLetter))
 Check "Partition 3 is hidden Linux ANGEL_LIVE partition" (($parts[2].GptType -eq "{0fc63daf-8483-4772-8e79-3d69d8477de4}") -and (-not $parts[2].DriveLetter))
 Check "Partition 4 is hidden Linux writable persistence partition" (($parts[3].GptType -eq "{0fc63daf-8483-4772-8e79-3d69d8477de4}") -and (-not $parts[3].DriveLetter))
-Check "No Ventoy directory or ISO clutter on $usb" ((-not (Test-Path (Join-Path $usb "ventoy"))) -and (-not (Test-Path (Join-Path $usb "ubuntu-24.04.5.1-desktop-amd64.iso"))))
+Check "No Ventoy directory or ISO clutter on $usb" ((-not (Test-Path (Join-Path $usb "ventoy"))) -and (-not (Test-Path (Join-Path $usb $versions.ubuntu_iso.filename))))
 
 # 2. Clean USB root (1 launcher per OS) & Advanced folder
 foreach ($f in @(

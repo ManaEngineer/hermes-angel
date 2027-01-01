@@ -104,7 +104,6 @@ docker run --rm -v "${PWD}:/work" hermes-angel-builder python3 /work/scripts/gen
 python scripts/build-portable.py
 
 # 4. Build Rescue OS & native USB partition images + run QEMU OVMF Secure Boot test
-docker run --rm -v "${PWD}:/work" hermes-angel-builder bash /work/scripts/build-live-iso.sh
 docker run --rm -v "${PWD}:/work" hermes-angel-builder bash /work/scripts/build-native-usb-images.sh
 docker run --rm -v "${PWD}:/work" hermes-angel-builder bash /work/scripts/test-qemu-uefi-boot.sh
 ```

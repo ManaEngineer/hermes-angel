@@ -77,7 +77,7 @@ if ($LASTEXITCODE -ne 0) { throw "build-portable.py failed ($LASTEXITCODE)" }
 # 4. Build Rescue OS & native USB partition images
 if (-not $SkipRescueOS) {
     Write-Host "`n[4/4] Building 4-layer Secure Boot Rescue OS & native USB partition images..." -ForegroundColor Cyan
-    & docker run --rm -e "VERSIONS_FILE=$relManifest" -v "${root}:/work" hermes-angel-builder bash -c "set -euo pipefail; bash /work/scripts/build-live-iso.sh; bash /work/scripts/build-native-usb-images.sh; bash /work/scripts/verify-linux-and-iso.sh"
+    & docker run --rm -e "VERSIONS_FILE=$relManifest" -v "${root}:/work" hermes-angel-builder bash -c "set -euo pipefail; bash /work/scripts/build-live-iso.sh; bash /work/scripts/build-native-usb-images.sh --reuse-iso; bash /work/scripts/verify-linux-and-iso.sh"
     if ($LASTEXITCODE -ne 0) { throw "Rescue OS build/verify failed ($LASTEXITCODE)" }
 
     if ($RunQemuTest) {

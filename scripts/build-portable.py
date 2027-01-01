@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -134,23 +135,20 @@ def extract_portable_git_win_arm64(sfx: Path, dest: Path) -> None:
     rel_sfx = sfx.relative_to(ROOT).as_posix()
     rel_dst = dest.relative_to(ROOT).as_posix()
     print(f"  [unpack] Extracting PortableGit arm64 via Docker 7z -> {dest} ...")
-    subprocess.run(
-        [
-            "docker",
-            "run",
-            "--rm",
-            "-v",
-            f"{ROOT.as_posix()}:/work",
-            "hermes-angel-builder",
-            "7z",
-            "x",
-            "-y",
-            f"-o/work/{rel_dst}",
-            f"/work/{rel_sfx}",
-        ],
-        check=True,
-        stdout=subprocess.DEVNULL,
-    )
+    docker_cmd = ["docker", "run", "--rm"]
+    if sys.platform.startswith("linux") and hasattr(os, "getuid"):
+        docker_cmd += ["-u", f"{os.getuid()}:{os.getgid()}"]
+    docker_cmd += [
+        "-v",
+        f"{ROOT.as_posix()}:/work",
+        "hermes-angel-builder",
+        "7z",
+        "x",
+        "-y",
+        f"-o/work/{rel_dst}",
+        f"/work/{rel_sfx}",
+    ]
+    subprocess.run(docker_cmd, check=True, stdout=subprocess.DEVNULL)
     assert (dest / "bin" / "bash.exe").is_file() and (dest / "cmd" / "git.exe").is_file()
 
 

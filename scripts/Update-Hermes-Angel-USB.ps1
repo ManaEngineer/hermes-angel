@@ -126,7 +126,7 @@ if (Test-Path (Join-Path $usbAngel "data\hermes-home\gateway-connection-tokens.j
 if ($IncludeRescueOS) {
     Write-Host "`n=== Rebuilding Rescue OS (ANGEL_LIVE) in Docker ===" -ForegroundColor Cyan
     $relManifest = "/work/" + ($manifestPath.Substring($root.Length).TrimStart('\', '/').Replace('\', '/'))
-    & docker run --rm -e "VERSIONS_FILE=$relManifest" -v "${root}:/work" hermes-angel-builder:latest bash -c "bash /work/scripts/build-live-iso.sh && bash /work/scripts/build-native-usb-images.sh"
+    & docker run --rm -e "VERSIONS_FILE=$relManifest" -v "${root}:/work" hermes-angel-builder:latest bash -c "bash /work/scripts/build-live-iso.sh && bash /work/scripts/build-native-usb-images.sh --reuse-iso"
     if ($LASTEXITCODE -ne 0) { throw "Docker Rescue OS rebuild failed ($LASTEXITCODE)" }
 
     Write-Host "`nRequesting UAC elevation to update hidden Partition 3 (ANGEL_LIVE) on Disk $DiskNumber..." -ForegroundColor Cyan

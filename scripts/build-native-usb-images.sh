@@ -8,15 +8,24 @@
 set -euo pipefail
 
 OUT_DIR="/work/build/native-usb"
-BASE_ISO="/work/cache/ubuntu-24.04.5.1-desktop-amd64.iso"
+VERSIONS_FILE="${VERSIONS_FILE:-/work/versions.json}"
+BASE_ISO="/work/cache/$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ubuntu_iso"]["filename"])' "$VERSIONS_FILE")"
 WORK="/tmp/native-usb-work"
 LIVE_DIR="${WORK}/live-root"
+REUSE_ISO=0
+if [ "${1:-}" = "--reuse-iso" ]; then
+  REUSE_ISO=1
+fi
 
 rm -rf "$WORK"
 mkdir -p "$OUT_DIR" "$WORK" "$LIVE_DIR"
 
-echo "=== [1/4] Rebuilding updated Hermes Angel Live ISO (with HERMES_ANGEL native USB bridge + writable resize2fs) ==="
-bash /work/scripts/build-live-iso.sh
+if [ "$REUSE_ISO" -eq 1 ] && [ -f /work/build/Hermes-Angel-Live-x86_64.iso ]; then
+  echo "=== [1/4] Reusing freshly built Hermes Angel Live ISO (--reuse-iso) ==="
+else
+  echo "=== [1/4] Rebuilding updated Hermes Angel Live ISO (with HERMESANGEL native USB bridge + writable resize2fs) ==="
+  bash /work/scripts/build-live-iso.sh
+fi
 
 echo "=== [2/4] Building 128 MB FAT32 UEFI + Secure Boot EFI System Partition (angel-efi.img) ==="
 EFI_SRC="${WORK}/ubuntu-efi-orig.img"
