@@ -94,25 +94,64 @@ cleanup_session() {
 prompt_vault_pass() {
   local attempt="$1"
   if [ ! -t 0 ] && command -v zenity >/dev/null 2>&1 && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
-    zenity --password --title="Hermes Angel Credential Vault (Attempt ${attempt}/3)" 2>/dev/null || return 1
+    local out rc
+    set +e
+    out="$(zenity --password \
+      --title="Unlock Hermes Angel (Attempt ${attempt}/3)" \
+      --extra-button="Continue Without Login (Guest)" 2>/dev/null)"
+    rc=$?
+    set -e
+    if [ "$out" = "Continue Without Login (Guest)" ]; then
+      printf '__GUEST__'
+      return 0
+    fi
+    [ "$rc" -eq 0 ] || return 1
+    printf '%s' "$out"
     return 0
   fi
   local pw=""
-  read -r -s -p "Enter Hermes Angel vault passphrase (attempt ${attempt}/3): " pw </dev/tty
+  read -r -s -p "Enter passphrase (attempt ${attempt}/3, or press Enter for Guest): " pw </dev/tty
   printf '\n' >/dev/tty
+  if [ -z "$pw" ]; then
+    printf '__GUEST__'
+    return 0
+  fi
   printf '%s' "$pw"
 }
 
-if [ "$EPHEMERAL" -eq 1 ]; then
-  umask 077
-  SESSION_TMP="$(mktemp -d /dev/shm/hermes-angel-ephem-XXXXXX)"
-  export HERMES_HOME="${SESSION_TMP}/hermes-home"
-  USER_DATA="${SESSION_TMP}/user-data"
-  export ANGEL_MODE="ephemeral-live-rescue-x86_64"
-  mkdir -p "$HERMES_HOME" "$USER_DATA"
-  printf '{"on":false,"migrated":true}\n' > "${USER_DATA}/secure-token-storage.json"
-  trap cleanup_session EXIT INT TERM
-elif [ -f "$VAULT_FILE" ] && [ -x "$VAULT_BIN" ]; then
+PLAIN_TOKEN="${BASE_HOME}/gateway-connection-tokens.json"
+DISMISS_MARKER="${BASE_HOME}/.vault-prompt-dismissed"
+PRESET_PASS=""
+
+# Friendly ONE-TIME offer after first sign-in on desktop to lock saved login with a passphrase
+if [ "$EPHEMERAL" -eq 0 ] && [ ! -f "$VAULT_FILE" ] && [ -f "$PLAIN_TOKEN" ] && [ ! -f "$DISMISS_MARKER" ] && [ -x "$VAULT_BIN" ]; then
+  if [ ! -t 0 ] && command -v zenity >/dev/null 2>&1 && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    set +e
+    zenity --question \
+      --title="Hermes Angel — Protect Your Saved Login?" \
+      --text="Your Hermes Cloud login is saved on this USB so it works on any computer.\n\nLock it with a passphrase in case this USB drive is ever lost or stolen?" \
+      --ok-label="Lock with Passphrase" \
+      --cancel-label="Keep Instant Launch" 2>/dev/null
+    q_rc=$?
+    set -e
+    if [ "$q_rc" -eq 0 ]; then
+      p1="$(zenity --password --title="Hermes Angel — Choose Passphrase (min 6 chars)" 2>/dev/null || true)"
+      if [ "${#p1}" -ge 6 ]; then
+        p2="$(zenity --password --title="Hermes Angel — Confirm Passphrase" 2>/dev/null || true)"
+        if [ "$p1" = "$p2" ]; then
+          "$VAULT_BIN" lock --hermes-home "$BASE_HOME" --pass-fd 3 3<<<"$p1"
+          PRESET_PASS="$p1"
+        else
+          zenity --warning --title="Hermes Angel" --text="Passphrases did not match — continuing with instant launch." 2>/dev/null || true
+        fi
+      fi
+    elif [ "$q_rc" -eq 1 ]; then
+      printf 'dismissed\n' > "$DISMISS_MARKER"
+    fi
+  fi
+fi
+
+if [ "$EPHEMERAL" -eq 0 ] && [ -f "$VAULT_FILE" ] && [ -x "$VAULT_BIN" ]; then
   umask 077
   SESSION_TMP="$(mktemp -d /dev/shm/hermes-angel-vault-XXXXXX)"
   export HERMES_HOME="${SESSION_TMP}/hermes-home"
@@ -129,7 +168,19 @@ elif [ -f "$VAULT_FILE" ] && [ -x "$VAULT_BIN" ]; then
 
   unlocked=0
   for attempt in 1 2 3; do
-    VAULT_PASS="$(prompt_vault_pass "$attempt")" || { echo "[Hermes Angel] Vault unlock cancelled."; exit 1; }
+    if [ -n "$PRESET_PASS" ]; then
+      VAULT_PASS="$PRESET_PASS"
+      PRESET_PASS=""
+    else
+      VAULT_PASS="$(prompt_vault_pass "$attempt")" || { echo "[Hermes Angel] Vault unlock cancelled."; exit 1; }
+    fi
+    if [ "$VAULT_PASS" = "__GUEST__" ]; then
+      rm -rf "$SESSION_TMP"
+      SESSION_TMP=""
+      EPHEMERAL=1
+      unlocked=1
+      break
+    fi
     set +e
     "$VAULT_BIN" decrypt --in "$VAULT_FILE" --out "${HERMES_HOME}/gateway-connection-tokens.json" --pass-fd 3 3<<<"$VAULT_PASS"
     rc=$?
@@ -142,7 +193,7 @@ elif [ -f "$VAULT_FILE" ] && [ -x "$VAULT_BIN" ]; then
       break
     elif [ "$rc" -eq 10 ]; then
       if [ ! -t 0 ] && command -v zenity >/dev/null 2>&1; then
-        zenity --warning --title="Hermes Angel Vault" --text="Wrong passphrase (attempt ${attempt}/3)." 2>/dev/null || true
+        zenity --warning --title="Hermes Angel" --text="Wrong passphrase (attempt ${attempt}/3)." 2>/dev/null || true
       else
         echo "Wrong passphrase (attempt ${attempt}/3)." >&2
       fi
@@ -151,7 +202,18 @@ elif [ -f "$VAULT_FILE" ] && [ -x "$VAULT_BIN" ]; then
     fi
   done
   [ "$unlocked" -eq 1 ] || exit 1
-else
+fi
+
+if [ "$EPHEMERAL" -eq 1 ]; then
+  umask 077
+  SESSION_TMP="$(mktemp -d /dev/shm/hermes-angel-ephem-XXXXXX)"
+  export HERMES_HOME="${SESSION_TMP}/hermes-home"
+  USER_DATA="${SESSION_TMP}/user-data"
+  export ANGEL_MODE="ephemeral-live-rescue-x86_64"
+  mkdir -p "$HERMES_HOME" "$USER_DATA"
+  printf '{"on":false,"migrated":true}\n' > "${USER_DATA}/secure-token-storage.json"
+  trap cleanup_session EXIT INT TERM
+elif [ "$VAULT_ACTIVE" -ne 1 ]; then
   export HERMES_HOME="$BASE_HOME"
   USER_DATA="$BASE_USER_DATA"
   export ANGEL_MODE="live-rescue-x86_64"

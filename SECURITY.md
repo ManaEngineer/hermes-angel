@@ -13,7 +13,8 @@ To protect your saved login if the USB stick is ever lost or stolen, **lock it w
 - **Zero Dependencies:** Uses native Windows .NET (`System.Security.Cryptography`) and native macOS/Linux `python3`/`perl` + `openssl`. Vault files are bit-for-bit interoperable across every OS.
 - **Session Hygiene:**
   - On **Linux, macOS, and Live Rescue OS**, the decrypted token lives exclusively in RAM (`/dev/shm` or private `0700` temp dir) — plaintext **never** touches the USB drive — and is securely zeroed and deleted on exit (re-encrypting any refreshed OAuth tokens atomically back to `.vault`).
-  - On **Windows**, the launcher decrypts for the active session, waits for Hermes Light to close, re-encrypts any refreshed OAuth tokens back to `.vault`, and securely zero-overwrites and deletes the plaintext file (writing zero token bytes to host `C:\`).
+  - On **Windows**, double-clicking `Hermes-Angel-Windows.bat` opens a clean native Windows unlock dialog (with a built-in **Continue Without Login (Guest)** button and zero lingering console window). A silent background watcher (receiving the passphrase strictly over an anonymous in-memory stdin pipe — never CLI args or disk) waits for Hermes Light to close, re-encrypts any refreshed OAuth tokens back to `.vault`, and securely zero-overwrites and deletes the plaintext file (writing zero token bytes to host `C:\`).
+  - After your first sign-in on any OS, Hermes Angel shows a single friendly one-time prompt offering to lock your saved login with a passphrase (or remember "Keep Instant Launch" without asking again).
 
 ## Operational Best Practices
 - **Use a Dedicated Field-Tech Agent:** Keep a separate Hermes Cloud agent for your troubleshooting USB (without personal email/calendar/private API integrations) to minimize blast radius.

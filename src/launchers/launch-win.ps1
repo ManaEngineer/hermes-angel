@@ -4,12 +4,13 @@
 .DESCRIPTION
   Runs Nous Hermes Light directly from USB with zero host installation:
   - Auto-detects x64 vs ARM64 and canary vs stable executable name
-  - Supports passphrase-locked Credential Vault (gateway-connection-tokens.json.vault):
-    prompts once on launch, auto-re-encrypts refreshed OAuth tokens on exit, and wipes plaintext
+  - Native Windows GUI dialogs (zero lingering black console windows!):
+      * One-time friendly offer to passphrase-lock saved login after first sign-in
+      * Sleek Unlock dialog with built-in "Continue Without Login (Guest)" button
+      * Silent background watcher auto-relocks refreshed tokens & wipes plaintext on exit
   - Supports -Ephemeral (zero-login disposable session; never unlocks or modifies saved logins)
   - Isolates Electron userData per architecture on USB (with pre-staged Git Bash, cua-driver, ripgrep)
   - Shares portable HERMES_HOME across Windows, Linux, macOS, and Live Rescue OS
-  - Exposes Hermes Angel diagnostic CLI (angel-diag) on PATH for remote agent troubleshooting
 #>
 [CmdletBinding()]
 param(
@@ -17,6 +18,7 @@ param(
     [switch]$TriageFirst,
     [switch]$Ephemeral,
     [switch]$Wait,
+    [switch]$Console,
     [string[]]$ExtraArgs = @()
 )
 
@@ -24,6 +26,17 @@ $ErrorActionPreference = "Stop"
 
 $angelDir = $PSScriptRoot
 $usbRoot  = Split-Path $angelDir -Parent
+
+# Load optional native GUI helpers
+$vaultDir      = Join-Path $angelDir "vault"
+$vaultScript   = Join-Path $vaultDir "vault.ps1"
+$vaultUiScript = Join-Path $vaultDir "vault-ui.ps1"
+$watcherScript = Join-Path $vaultDir "relock-watcher.ps1"
+$useGui = $false
+if ((-not $Console) -and (Test-Path $vaultUiScript)) {
+    . $vaultUiScript
+    $useGui = Test-AngelGuiAvailable
+}
 
 # Detect native architecture reliably even under WOW64
 $rawArch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
@@ -37,8 +50,8 @@ $exeItem = Get-ChildItem -Path $appDir -Filter "*.exe" -File -ErrorAction Silent
     Where-Object { $_.Name -match '^(hermes[- ]?light.*\.exe)$' } |
     Select-Object -First 1
 if (-not $exeItem) {
-    Write-Host "[Hermes Angel] ERROR: Could not find Hermes Light executable in: $appDir" -ForegroundColor Red
-    Read-Host "Press Enter to exit"
+    $msg = "Could not find the Hermes Light app in:`r`n$appDir"
+    if ($useGui) { Show-AngelErrorDialog "Hermes Angel" $msg } else { Write-Host "[Hermes Angel] ERROR: $msg" -ForegroundColor Red }
     exit 1
 }
 $exe = $exeItem.FullName
@@ -48,12 +61,11 @@ $baseUserData   = Join-Path $angelDir "data\user-data\$arch"
 $tmpDir         = Join-Path $angelDir "data\tmp"
 $reportsDir     = Join-Path $angelDir "reports"
 $diagBin        = Join-Path $angelDir "diagnostics\bin-win"
-$vaultScript    = Join-Path $angelDir "vault\vault.ps1"
 
 New-Item -ItemType Directory -Force -Path $baseHermesHome, $baseUserData, $tmpDir, $reportsDir | Out-Null
 
 # Prepend Hermes Angel diagnostic tools + pre-staged PortableGit/cua-driver/ripgrep to PATH
-# (Resolved from $baseUserData so even Ephemeral mode gets zero-download Device Bridge tools!)
+# (Resolved from $baseUserData so even Ephemeral/Guest mode gets zero-download Device Bridge tools!)
 $pathAdditions = New-Object System.Collections.Generic.List[string]
 if (Test-Path $diagBin) { $pathAdditions.Add($diagBin) }
 
@@ -81,13 +93,76 @@ if ($TriageFirst) {
     & (Join-Path $angelDir "diagnostics\angel-diag.ps1")
 }
 
-# Resolve active HERMES_HOME / userData (Ephemeral vs Standard/Vault)
+# Resolve active HERMES_HOME / userData (Ephemeral vs Vault vs First-Login Nudge vs Standard)
 $ephemeralRoot = $null
 $vaultUnlocked = $false
 $vaultSecPass  = $null
 $plainToken    = Join-Path $baseHermesHome "gateway-connection-tokens.json"
 $vaultToken    = Join-Path $baseHermesHome "gateway-connection-tokens.json.vault"
+$dismissMarker = Join-Path $baseHermesHome ".vault-prompt-dismissed"
 $initialHash   = $null
+
+if (-not $Ephemeral) {
+    if ((Test-Path $vaultToken) -and (Test-Path $vaultScript)) {
+        # Locked Vault flow
+        if ($useGui) {
+            $res = Show-AngelUnlockDialog -VaultScript $vaultScript -HermesHome $baseHermesHome -HasLeftoverPlaintext:(Test-Path $plainToken)
+            if (-not $res -or $res.Action -eq "Cancel") {
+                exit 0
+            } elseif ($res.Action -eq "Guest") {
+                $Ephemeral = $true
+            } elseif ($res.Action -eq "Unlocked") {
+                $vaultSecPass  = $res.PassphraseSecure
+                $vaultUnlocked = $true
+                $initialHash   = (Get-FileHash -Algorithm SHA256 -Path $plainToken).Hash
+            }
+        } else {
+            Write-Host "=====================================================" -ForegroundColor Cyan
+            Write-Host "  HERMES ANGEL  |  Unlock Saved Login" -ForegroundColor Cyan
+            Write-Host "=====================================================" -ForegroundColor Cyan
+            $unlocked = $false
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+                $sec = Read-Host "Enter passphrase (attempt $attempt/3, or press Enter for Guest mode)" -AsSecureString
+                if ($sec.Length -eq 0) {
+                    $Ephemeral = $true
+                    $unlocked = $true
+                    break
+                }
+                try {
+                    & $vaultScript -Action decrypt -HermesHome $baseHermesHome -PassphraseSecure $sec
+                    $vaultSecPass  = $sec
+                    $vaultUnlocked = $true
+                    $unlocked      = $true
+                    $initialHash   = (Get-FileHash -Algorithm SHA256 -Path $plainToken).Hash
+                    break
+                } catch {
+                    if ($_.Exception.Message -eq "INVALID_PASSPHRASE") {
+                        Write-Host "  Wrong passphrase — try again." -ForegroundColor Red
+                    } else {
+                        throw
+                    }
+                }
+            }
+            if (-not $unlocked) { exit 1 }
+        }
+    } elseif ((Test-Path $plainToken) -and (-not (Test-Path $dismissMarker)) -and (Test-Path $vaultScript) -and $useGui) {
+        # Friendly ONE-TIME offer after first sign-in to protect the saved login
+        $choice = Show-AngelFirstProtectDialog
+        if ($choice -eq "Dismiss") {
+            "dismissed" | Set-Content -Path $dismissMarker -Encoding UTF8
+        } elseif ($choice -eq "Lock") {
+            $newSec = Show-AngelSetPassphraseDialog
+            if ($newSec) {
+                # Create encrypted .vault while keeping plaintext ready for THIS session,
+                # then hand off to silent auto-relocker so it wipes plaintext when Hermes Light closes!
+                & $vaultScript -Action encrypt -HermesHome $baseHermesHome -PassphraseSecure $newSec | Out-Null
+                $vaultSecPass  = $newSec
+                $vaultUnlocked = $true
+                $initialHash   = (Get-FileHash -Algorithm SHA256 -Path $plainToken).Hash
+            }
+        }
+    }
+}
 
 if ($Ephemeral) {
     $ephemeralRoot = Join-Path $tmpDir ("ephemeral-" + [Guid]::NewGuid().ToString("N").Substring(0, 10))
@@ -95,51 +170,12 @@ if ($Ephemeral) {
     $userData      = Join-Path $ephemeralRoot "user-data"
     New-Item -ItemType Directory -Force -Path $hermesHome, $userData | Out-Null
     '{"on":false,"migrated":true}' | Set-Content -Path (Join-Path $userData "secure-token-storage.json") -Encoding UTF8
-    # Copy lightweight verified ripgrep dir so Light detects it natively in Ephemeral mode
     if (Test-Path $rgRoot) {
         Copy-Item -Recurse -Force $rgRoot (Join-Path $userData "light-ripgrep")
     }
-    $Wait = $true
 } else {
     $hermesHome = $baseHermesHome
     $userData   = $baseUserData
-
-    # Passphrase-Locked Token Vault unlock flow (only activates when .vault file is present)
-    if ((Test-Path $vaultToken) -and (Test-Path $vaultScript)) {
-        Write-Host "=====================================================" -ForegroundColor Cyan
-        Write-Host "  HERMES ANGEL  |  Credential Vault Locked" -ForegroundColor Cyan
-        Write-Host "=====================================================" -ForegroundColor Cyan
-        if (Test-Path $plainToken) {
-            Write-Host "  [NOTE] Found leftover plaintext token from an unclean exit; will re-lock cleanly on close." -ForegroundColor Yellow
-        }
-        $unlocked = $false
-        for ($attempt = 1; $attempt -le 3; $attempt++) {
-            $sec = Read-Host "Enter vault passphrase (attempt $attempt/3, or Ctrl+C to cancel)" -AsSecureString
-            try {
-                Write-Host "  Unlocking AES-256 vault..." -ForegroundColor DarkCyan
-                & $vaultScript -Action decrypt -HermesHome $hermesHome -PassphraseSecure $sec
-                $vaultSecPass  = $sec
-                $vaultUnlocked = $true
-                $unlocked      = $true
-                $initialHash   = (Get-FileHash -Algorithm SHA256 -Path $plainToken).Hash
-                break
-            } catch {
-                if ($_.Exception.Message -eq "INVALID_PASSPHRASE") {
-                    Write-Host "  Wrong passphrase. Try again." -ForegroundColor Red
-                } else {
-                    Write-Host "  Vault error: $($_.Exception.Message)" -ForegroundColor Red
-                    Read-Host "Press Enter to exit"
-                    exit 1
-                }
-            }
-        }
-        if (-not $unlocked) {
-            Write-Host "[Hermes Angel] Too many failed passphrase attempts. Tip: use HermesAngel\Advanced\Launch-Ephemeral.bat for no-login mode." -ForegroundColor Red
-            Read-Host "Press Enter to exit"
-            exit 1
-        }
-        $Wait = $true
-    }
 }
 
 # Portable environment isolation (zero host profile clutter)
@@ -154,8 +190,6 @@ if ($SafeGpu) {
     $env:HERMES_DESKTOP_DISABLE_GPU = "1"
 }
 
-# exFAT removable drives do not support NTFS AppContainer ACLs; --no-sandbox prevents Chromium sandbox errors on USB.
-# --user-data-dir prevents Electron from creating even an empty stub dir under %APPDATA% before JS boot.
 $launchArgs = New-Object System.Collections.Generic.List[string]
 $launchArgs.Add("--no-sandbox")
 $launchArgs.Add("--user-data-dir=$userData")
@@ -166,66 +200,84 @@ foreach ($a in $ExtraArgs) {
     if ($a) { $launchArgs.Add($a) }
 }
 
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-Write-Host "=====================================================" -ForegroundColor Cyan
-Write-Host "  HERMES ANGEL  |  Portable Nous Hermes Light ($arch)" -ForegroundColor Cyan
-Write-Host "=====================================================" -ForegroundColor Cyan
-Write-Host "  USB Root:     $usbRoot"
-Write-Host "  HERMES_HOME:  $hermesHome"
-Write-Host "  UserData:     $userData"
-Write-Host "  Reports Dir:  $reportsDir"
-Write-Host "  Admin Mode:   $isAdmin"
-Write-Host "  Safe GPU:     $SafeGpu"
-Write-Host "  Vault Mode:   $(if ($Ephemeral) { 'EPHEMERAL (no saved login)' } elseif ($vaultUnlocked) { 'UNLOCKED (auto-relocks on exit)' } else { 'Standard' })"
-Write-Host "-----------------------------------------------------" -ForegroundColor DarkCyan
-if ($vaultUnlocked) {
-    Write-Host "  Keep this window open while using Hermes Light." -ForegroundColor Yellow
-    Write-Host "  Your login will automatically re-encrypt & wipe plaintext when Hermes Light closes." -ForegroundColor Yellow
-} elseif ($Ephemeral) {
-    Write-Host "  Ephemeral session active — temporary state will be wiped when Hermes Light closes." -ForegroundColor Yellow
-}
+$p = Start-Process -FilePath $exe -ArgumentList $launchArgs -WorkingDirectory (Split-Path $exe -Parent) -PassThru
 
-$exitCode = 0
-try {
-    $p = Start-Process -FilePath $exe -ArgumentList $launchArgs -WorkingDirectory (Split-Path $exe -Parent) -PassThru
-    if ($Wait) {
-        $p.WaitForExit()
-        $exitCode = $p.ExitCode
+# Helper to spawn silent background watcher (passes passphrase ONLY via anonymous stdin pipe)
+function Start-SilentRelockWatcher {
+    param(
+        [int]$TargetPid,
+        [bool]$DoRelock,
+        [System.Security.SecureString]$SecPass,
+        [string]$HomePath,
+        [string]$InitHash,
+        [string]$EphemDir
+    )
+    $wArgs = @(
+        "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass",
+        "-File", "`"$watcherScript`"",
+        "-TargetPid", "$TargetPid"
+    )
+    if ($DoRelock) {
+        $wArgs += @("-RelockVault", "-HermesHome", "`"$HomePath`"", "-VaultScript", "`"$vaultScript`"", "-InitialHash", "`"$InitHash`"")
     }
-} finally {
-    if ($vaultUnlocked) {
-        Write-Host "`n[Hermes Angel Vault] Hermes Light closed — re-locking credential vault..." -ForegroundColor Cyan
+    if ($EphemDir) {
+        $wArgs += @("-EphemeralRoot", "`"$EphemDir`"")
+    }
+
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = "powershell.exe"
+    $psi.Arguments = ($wArgs -join " ")
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardInput = $DoRelock
+
+    $wp = [System.Diagnostics.Process]::Start($psi)
+    if ($DoRelock -and $SecPass) {
+        $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($SecPass)
         try {
-            if (Test-Path $plainToken) {
-                $afterHash = (Get-FileHash -Algorithm SHA256 -Path $plainToken).Hash
-                if ($afterHash -ne $initialHash) {
-                    Write-Host "[Hermes Angel Vault] Saved login refreshed during session — updating encrypted vault..." -ForegroundColor Cyan
-                    & $vaultScript -Action lock -HermesHome $hermesHome -PassphraseSecure $vaultSecPass
-                } else {
-                    # Unchanged: just zero-overwrite and remove plaintext, keeping original vault intact
-                    $len = (Get-Item $plainToken).Length
-                    if ($len -gt 0) {
-                        $zeros = New-Object byte[] ([Math]::Min($len, 65536))
-                        $fs = [System.IO.File]::Open($plainToken, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Write)
-                        try {
-                            $rem = $len
-                            while ($rem -gt 0) { $c = [Math]::Min($rem, $zeros.Length); $fs.Write($zeros, 0, $c); $rem -= $c }
-                            $fs.Flush()
-                        } finally { $fs.Dispose() }
-                    }
-                    Remove-Item -Force -ErrorAction SilentlyContinue $plainToken
-                    Write-Host "[Hermes Angel Vault] Plaintext wiped; encrypted vault locked." -ForegroundColor Green
-                }
-            }
-        } catch {
-            Write-Host "[Hermes Angel Vault] WARNING during re-lock: $($_.Exception.Message)" -ForegroundColor Red
-            Write-Host "Run HermesAngel\Advanced\Manage-Vault.bat to verify vault state." -ForegroundColor Yellow
+            $plainPw = [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+            $wp.StandardInput.WriteLine($plainPw)
+            $wp.StandardInput.Flush()
+            $wp.StandardInput.Close()
+        } finally {
+            [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
         }
     }
-    if ($ephemeralRoot -and (Test-Path $ephemeralRoot)) {
-        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $ephemeralRoot
-        Write-Host "[Hermes Angel] Ephemeral session wiped cleanly." -ForegroundColor Green
-    }
 }
 
-if ($Wait) { exit $exitCode }
+if (($vaultUnlocked -or $ephemeralRoot) -and (-not $Wait) -and (Test-Path $watcherScript)) {
+    Start-SilentRelockWatcher -TargetPid $p.Id -DoRelock:$vaultUnlocked -SecPass $vaultSecPass `
+        -HomePath $hermesHome -InitHash $initialHash -EphemDir $ephemeralRoot
+    exit 0
+}
+
+if ($Wait -or $vaultUnlocked -or $ephemeralRoot) {
+    $exitCode = 0
+    try {
+        $p.WaitForExit()
+        $exitCode = $p.ExitCode
+    } finally {
+        if ($vaultUnlocked -and (Test-Path $plainToken)) {
+            $afterHash = (Get-FileHash -Algorithm SHA256 -Path $plainToken).Hash
+            if ($afterHash -ne $initialHash) {
+                & $vaultScript -Action lock -HermesHome $hermesHome -PassphraseSecure $vaultSecPass | Out-Null
+            } else {
+                $len = (Get-Item $plainToken).Length
+                if ($len -gt 0) {
+                    $zeros = New-Object byte[] ([Math]::Min($len, 65536))
+                    $fs = [System.IO.File]::Open($plainToken, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Write)
+                    try {
+                        $rem = $len
+                        while ($rem -gt 0) { $c = [Math]::Min($rem, $zeros.Length); $fs.Write($zeros, 0, $c); $rem -= $c }
+                        $fs.Flush()
+                    } finally { $fs.Dispose() }
+                }
+                Remove-Item -Force -ErrorAction SilentlyContinue $plainToken
+            }
+        }
+        if ($ephemeralRoot -and (Test-Path $ephemeralRoot)) {
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $ephemeralRoot
+        }
+    }
+    exit $exitCode
+}

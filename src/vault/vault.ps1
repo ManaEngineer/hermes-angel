@@ -19,7 +19,8 @@ param(
     [string]$OutFile = "",
     [System.Security.SecureString]$PassphraseSecure = $null,
     [switch]$RemoveVault,
-    [switch]$Force
+    [switch]$Force,
+    [switch]$Console
 )
 
 $ErrorActionPreference = "Stop"
@@ -368,6 +369,13 @@ switch ($Action) {
         exit 0
     }
     "menu" {
+        $uiScript = Join-Path $PSScriptRoot "vault-ui.ps1"
+        if ((-not $Console) -and (Test-Path $uiScript)) {
+            . $uiScript
+            if (Show-AngelVaultManagerDialog -VaultScript $PSCommandPath -HermesHome $HermesHome) {
+                exit 0
+            }
+        }
         $state = Get-VaultState
         Write-Host "=====================================================" -ForegroundColor Cyan
         Write-Host "  HERMES ANGEL  |  Portable Credential Vault Manager" -ForegroundColor Cyan

@@ -129,15 +129,29 @@ cleanup_session() {
   fi
 }
 
-if [ "$EPHEMERAL" -eq 1 ]; then
-  umask 077
-  SESSION_TMP="$(mktemp -d "${RAM_BASE}/hermes-angel-ephem-XXXXXX")"
-  HERMES_HOME_DIR="${SESSION_TMP}/hermes-home"
-  USER_DATA_DIR="${SESSION_TMP}/user-data"
-  mkdir -p "$HERMES_HOME_DIR" "$USER_DATA_DIR"
-  printf '{"on":false,"migrated":true}\n' > "${USER_DATA_DIR}/secure-token-storage.json"
-  trap cleanup_session EXIT INT TERM
-elif [ -f "$VAULT_FILE" ] && [ -x "$VAULT_BIN" ]; then
+PLAIN_TOKEN="${BASE_HERMES_HOME}/gateway-connection-tokens.json"
+DISMISS_MARKER="${BASE_HERMES_HOME}/.vault-prompt-dismissed"
+
+# Friendly ONE-TIME offer after first sign-in to protect the saved login
+if [ "$EPHEMERAL" -eq 0 ] && [ ! -f "$VAULT_FILE" ] && [ -f "$PLAIN_TOKEN" ] && [ ! -f "$DISMISS_MARKER" ] && [ -x "$VAULT_BIN" ] && [ -t 0 ]; then
+  echo "====================================================="
+  echo "  HERMES ANGEL  |  Protect Your Saved Login?"
+  echo "====================================================="
+  echo "  Your Hermes Cloud login is saved on this USB."
+  echo "  Lock it with a passphrase in case this USB is ever lost?"
+  echo ""
+  read -r -p "  [L] Lock with passphrase  /  [K] Keep instant launch (don't ask again): " ans </dev/tty
+  case "${ans:-K}" in
+    [Ll]*)
+      "$VAULT_BIN" lock --hermes-home "$BASE_HERMES_HOME" || true
+      ;;
+    [Kk]*)
+      printf 'dismissed\n' > "$DISMISS_MARKER"
+      ;;
+  esac
+fi
+
+if [ "$EPHEMERAL" -eq 0 ] && [ -f "$VAULT_FILE" ] && [ -x "$VAULT_BIN" ]; then
   umask 077
   SESSION_TMP="$(mktemp -d "${RAM_BASE}/hermes-angel-vault-XXXXXX")"
   HERMES_HOME_DIR="${SESSION_TMP}/hermes-home"
@@ -153,12 +167,19 @@ elif [ -f "$VAULT_FILE" ] && [ -x "$VAULT_BIN" ]; then
   trap cleanup_session EXIT INT TERM
 
   echo "====================================================="
-  echo "  HERMES ANGEL  |  Credential Vault Locked"
+  echo "  HERMES ANGEL  |  Unlock Saved Login"
   echo "====================================================="
   unlocked=0
   for attempt in 1 2 3; do
-    read -r -s -p "Enter vault passphrase (attempt ${attempt}/3): " VAULT_PASS </dev/tty
+    read -r -s -p "Enter passphrase (attempt ${attempt}/3, or press Enter for Guest): " VAULT_PASS </dev/tty
     printf '\n' >/dev/tty
+    if [ -z "$VAULT_PASS" ]; then
+      rm -rf "$SESSION_TMP"
+      SESSION_TMP=""
+      EPHEMERAL=1
+      unlocked=1
+      break
+    fi
     set +e
     "$VAULT_BIN" decrypt --in "$VAULT_FILE" --out "${HERMES_HOME_DIR}/gateway-connection-tokens.json" --pass-fd 3 3<<<"$VAULT_PASS"
     rc=$?
@@ -170,17 +191,27 @@ elif [ -f "$VAULT_FILE" ] && [ -x "$VAULT_BIN" ]; then
       unlocked=1
       break
     elif [ "$rc" -eq 10 ]; then
-      echo "  Wrong passphrase. Try again." >&2
+      echo "  Wrong passphrase — try again." >&2
     else
       echo "  Vault unlock error (code ${rc})." >&2
       exit 1
     fi
   done
   if [ "$unlocked" -ne 1 ]; then
-    echo "[Hermes Angel] Too many failed attempts. Tip: run with --ephemeral for no-login mode." >&2
+    echo "[Hermes Angel] Too many failed attempts." >&2
     exit 1
   fi
-else
+fi
+
+if [ "$EPHEMERAL" -eq 1 ]; then
+  umask 077
+  SESSION_TMP="$(mktemp -d "${RAM_BASE}/hermes-angel-ephem-XXXXXX")"
+  HERMES_HOME_DIR="${SESSION_TMP}/hermes-home"
+  USER_DATA_DIR="${SESSION_TMP}/user-data"
+  mkdir -p "$HERMES_HOME_DIR" "$USER_DATA_DIR"
+  printf '{"on":false,"migrated":true}\n' > "${USER_DATA_DIR}/secure-token-storage.json"
+  trap cleanup_session EXIT INT TERM
+elif [ "$VAULT_ACTIVE" -ne 1 ]; then
   HERMES_HOME_DIR="$BASE_HERMES_HOME"
   USER_DATA_DIR="$BASE_USER_DATA"
 fi

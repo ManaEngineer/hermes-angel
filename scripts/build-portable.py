@@ -314,10 +314,12 @@ def stage_common(manifest: dict) -> None:
     copy_crlf(SRC / "launchers" / "advanced" / "Run-Quick-Triage.bat", adv_dir / "Run-Quick-Triage.bat")
     shutil.copy2(SRC / "README-USB.md", ANGEL / "README.md")
 
-    # Cross-platform Credential Vault scripts
+    # Cross-platform Credential Vault scripts & native Windows GUI/watcher
     vault_dir = ANGEL / "vault"
     vault_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(SRC / "vault" / "vault.ps1", vault_dir / "vault.ps1")
+    shutil.copy2(SRC / "vault" / "vault-ui.ps1", vault_dir / "vault-ui.ps1")
+    shutil.copy2(SRC / "vault" / "relock-watcher.ps1", vault_dir / "relock-watcher.ps1")
     copy_lf(SRC / "vault" / "vault.sh", vault_dir / "vault.sh")
 
     # Internal launchers
