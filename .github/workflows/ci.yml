@@ -16,8 +16,10 @@ jobs:
         run: |
           set -euo pipefail
           for f in \
+            scripts/build-all.sh \
             scripts/build-live-iso.sh \
             scripts/build-native-usb-images.sh \
+            scripts/flash-hermes-angel-usb.sh \
             scripts/test-qemu-uefi-boot.sh \
             scripts/verify-linux-and-iso.sh \
             src/diagnostics/angel-diag.sh \
@@ -41,8 +43,10 @@ jobs:
           import sys
 
           files = [
+              "scripts/build-all.sh",
               "scripts/build-live-iso.sh",
               "scripts/build-native-usb-images.sh",
+              "scripts/flash-hermes-angel-usb.sh",
               "scripts/test-qemu-uefi-boot.sh",
               "scripts/verify-linux-and-iso.sh",
               "src/diagnostics/angel-diag.sh",

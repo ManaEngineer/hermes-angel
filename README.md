@@ -49,52 +49,63 @@ USB Flash Drive (GPT, 16 GB+ recommended, 32 GB ideal)
 
 ---
 
-## Building From Source
+## Building & Flashing From Source
 
 ### Prerequisites
 - **Python 3.10+**
 - **Docker** (Docker Desktop on Windows/macOS, or native Docker on Linux)
 - **16 GB+ USB flash drive** (32 GB recommended)
 
-### 1. Download Official Upstream Assets
-Fetches and cryptographically verifies official Nous Hermes Light builds, pinned `cua-driver`, `ripgrep`, and the base Ubuntu 24.04.5 Desktop ISO into `cache/` (gitignored) using [versions.json](versions.json):
+### Quick Start (One-Command Build)
+- **Windows:** Double-click `Build-Hermes-Angel.bat` (or run `.\scripts\Build-Hermes-Angel.ps1 -Latest -RunQemuTest`).
+- **Linux / macOS:**
+  ```bash
+  bash scripts/build-all.sh           # Reproducible build from pinned versions.json
+  bash scripts/build-all.sh --latest  # Or resolve newest verified Hermes Light release live
+  ```
+
+### Flash Your USB Drive
+- **Windows:** Double-click `Flash-Hermes-Angel-USB.bat` (triggers UAC and opens a safe interactive USB disk selector with explicit `YES` confirmation), or run elevated PowerShell:
+  ```powershell
+  .\scripts\Flash-Hermes-Angel-Native-USB.ps1 -DiskNumber <N> -DriveLetter D
+  ```
+  The Windows flasher automatically runs `scripts/verify-usb-native.ps1` at the end to verify the 4-partition layout, live exFAT boot, zero host footprint, and tool execution.
+- **Linux / macOS:**
+  ```bash
+  sudo bash scripts/flash-hermes-angel-usb.sh
+  ```
+  *(Supports `--update-rescue-only /dev/sdX` or `/dev/diskN` to refresh hidden Partition 3 without touching `HERMESANGEL` or saved logins.)*
+
+<details>
+<summary>Manual step-by-step build commands</summary>
 
 ```bash
-# Reproducible build from pinned versions.json:
+# 1. Download official upstream assets & Ubuntu 24.04.5 Desktop ISO into cache/
 python scripts/download-assets.py --with-ubuntu-iso
 
-# Or resolve the newest verified upstream release live from Nous:
-python scripts/download-assets.py --latest --with-ubuntu-iso
-```
-
-### 2. Build the Docker Packaging & QEMU Verification Image
-
-```bash
+# 2. Build Docker packaging & QEMU Secure Boot verification image
 docker build -t hermes-angel-builder -f Dockerfile.iso-builder .
-```
 
-### 3. Generate Branding & Stage the Cross-Platform Portable Suite
-
-```bash
+# 3. Generate branding & stage 5-platform Portable Host Mode
 docker run --rm -v "${PWD}:/work" hermes-angel-builder python3 /work/scripts/generate-branding.py
 python scripts/build-portable.py
-```
 
-### 4. Build Native Ventoy-Free Partition Images & Run QEMU UEFI Secure Boot Test
-
-```bash
+# 4. Build Rescue OS & native USB partition images + run QEMU OVMF Secure Boot test
+docker run --rm -v "${PWD}:/work" hermes-angel-builder bash /work/scripts/build-live-iso.sh
 docker run --rm -v "${PWD}:/work" hermes-angel-builder bash /work/scripts/build-native-usb-images.sh
 docker run --rm -v "${PWD}:/work" hermes-angel-builder bash /work/scripts/test-qemu-uefi-boot.sh
 ```
 
-### 5. Flash Your USB Drive (Windows)
-Double-click `Flash-Hermes-Angel-USB.bat` (triggers UAC and opens a safe interactive USB disk selector with explicit `YES` confirmation), or run elevated PowerShell:
+</details>
 
-```powershell
-.\scripts\Flash-Hermes-Angel-Native-USB.ps1 -DiskNumber <N> -DriveLetter D
-```
+---
 
-The flasher automatically runs `scripts/verify-usb-native.ps1` at the end to confirm partition layout, live exFAT launch, zero host footprint, and tool execution.
+## First-Time Setup & Credential Vault UX
+
+1. **Zero-friction first launch:** Plug in your USB and double-click `Hermes-Angel-Windows.bat` (or `.command` / `.sh`). Sign into Nous Portal or your self-hosted Hermes gateway once.
+2. **One-time login protection prompt:** On the next launch after signing in, Hermes Angel offers a clean native dialog to **Lock with Passphrase** (or **Keep Instant Launch** and never ask again).
+3. **Zero lingering terminal windows:** When locked, double-clicking `Hermes-Angel-Windows.bat` opens a sleek native unlock box (with a **Continue Without Login (Guest)** button right on it) and hands off to a silent background auto-relocker that saves refreshed OAuth tokens back to `.vault` and wipes plaintext the instant Hermes Light closes.
+4. **Manage anytime:** Open `HermesAngel\Advanced\Manage-Vault.bat` (GUI on Windows) or run `angel-vault` (Linux / macOS / Rescue OS) to lock, change passphrase, remove encryption, or wipe saved tokens.
 
 ---
 
