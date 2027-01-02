@@ -2,39 +2,39 @@
   "schema_version": 1,
   "channel": "canary",
   "hermes_light": {
-    "tag": "canary.20261231T064742Z-v1.1.2",
-    "version": "1.1.2_canary.20261231T064742Z",
-    "display_version": "1.1.2+canary.20261231T064742Z",
-    "commit": "f1efaf662a04057be289a4b758fdc1725620669a",
-    "base_url": "https://hermes-assets.nousresearch.com/releases/tag/canary.20261231T064742Z-v1.1.2",
+    "tag": "canary.20270101T192859Z-v1.1.3",
+    "version": "1.1.3_canary.20270101T192859Z",
+    "display_version": "1.1.3+canary.20270101T192859Z",
+    "commit": "2973acab88a1580343b65a9811748f0c3e14840f",
+    "base_url": "https://hermes-assets.nousresearch.com/releases/tag/canary.20270101T192859Z-v1.1.3",
     "assets": {
       "win-x64": {
-        "filename": "HermesLight-1.1.2_canary.20261231T064742Z-win-x64.msix",
-        "url": "https://hermes-assets.nousresearch.com/releases/tag/canary.20261231T064742Z-v1.1.2/HermesLight-1.1.2_canary.20261231T064742Z-win-x64.msix",
+        "filename": "HermesLight-1.1.3_canary.20270101T192859Z-win-x64.msix",
+        "url": "https://hermes-assets.nousresearch.com/releases/tag/canary.20270101T192859Z-v1.1.3/HermesLight-1.1.3_canary.20270101T192859Z-win-x64.msix",
         "hash_algo": null,
         "hash": null
       },
       "win-arm64": {
-        "filename": "HermesLight-1.1.2_canary.20261231T064742Z-win-arm64.msix",
-        "url": "https://hermes-assets.nousresearch.com/releases/tag/canary.20261231T064742Z-v1.1.2/HermesLight-1.1.2_canary.20261231T064742Z-win-arm64.msix",
+        "filename": "HermesLight-1.1.3_canary.20270101T192859Z-win-arm64.msix",
+        "url": "https://hermes-assets.nousresearch.com/releases/tag/canary.20270101T192859Z-v1.1.3/HermesLight-1.1.3_canary.20270101T192859Z-win-arm64.msix",
         "hash_algo": null,
         "hash": null
       },
       "linux-x64": {
-        "filename": "HermesLight-1.1.2_canary.20261231T064742Z-linux-x86_64.AppImage",
-        "url": "https://hermes-assets.nousresearch.com/releases/tag/canary.20261231T064742Z-v1.1.2/HermesLight-1.1.2_canary.20261231T064742Z-linux-x86_64.AppImage",
+        "filename": "HermesLight-1.1.3_canary.20270101T192859Z-linux-x86_64.AppImage",
+        "url": "https://hermes-assets.nousresearch.com/releases/tag/canary.20270101T192859Z-v1.1.3/HermesLight-1.1.3_canary.20270101T192859Z-linux-x86_64.AppImage",
         "hash_algo": "sha512_b64",
-        "hash": "QHgWHFvypPE9vnfFQOKTF1KB26838Djjes3WuLkCRATsoC/0fjbcYDh+NIzRytwsPSml/2/OwAtgtUWVNpw/ow=="
+        "hash": "D1Fkk+SkaAXiu2PFpKIiw2TmblGTR6b8gGVALAUSycEZf4FytHJ1H8MZ3SGdt1iX91e4ruNZkEbG8m4+U00MsQ=="
       },
       "linux-arm64": {
-        "filename": "HermesLight-1.1.2_canary.20261231T064742Z-linux-arm64.AppImage",
-        "url": "https://hermes-assets.nousresearch.com/releases/tag/canary.20261231T064742Z-v1.1.2/HermesLight-1.1.2_canary.20261231T064742Z-linux-arm64.AppImage",
+        "filename": "HermesLight-1.1.3_canary.20270101T192859Z-linux-arm64.AppImage",
+        "url": "https://hermes-assets.nousresearch.com/releases/tag/canary.20270101T192859Z-v1.1.3/HermesLight-1.1.3_canary.20270101T192859Z-linux-arm64.AppImage",
         "hash_algo": "sha512_b64",
-        "hash": "5UPcESL0mW9eL/xWa1+RYArp34n5v3JaFLInwPlD1lXenzGZifW7DCJkZiBfC+IY8nk9obZHsFa38tOAfYehOQ=="
+        "hash": "RzzTgXEl1Suvnrx1uqZxGYS2QSmi7XPJ/u7prG2cAk/2RM4To6KXojbhHuYnKPsFFsVse5Y+mXHoz82aTp1MlQ=="
       },
       "mac-arm64": {
-        "filename": "HermesLight-1.1.2_canary.20261231T064742Z-mac-arm64.zip",
-        "url": "https://hermes-assets.nousresearch.com/releases/tag/canary.20261231T064742Z-v1.1.2/HermesLight-1.1.2_canary.20261231T064742Z-mac-arm64.zip",
+        "filename": "HermesLight-1.1.3_canary.20270101T192859Z-mac-arm64.zip",
+        "url": "https://hermes-assets.nousresearch.com/releases/tag/canary.20270101T192859Z-v1.1.3/HermesLight-1.1.3_canary.20270101T192859Z-mac-arm64.zip",
         "hash_algo": null,
         "hash": null
       }
