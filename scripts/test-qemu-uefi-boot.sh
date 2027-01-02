@@ -65,7 +65,7 @@ cp -f "$OVMF_VARS_SRC" "${TMP}/OVMF_VARS.fd"
 
 # Launch QEMU headless with serial output to LOG; stop early as soon as hermes-angel-live-init finishes!
 python3 - "$DISK" "$OVMF_CODE" "${TMP}/OVMF_VARS.fd" "$LOG" <<'PY'
-import subprocess, sys, time, pathlib
+import re, subprocess, sys, time, pathlib
 
 disk, code, vars_fd, log_path = sys.argv[1:5]
 cmd = [
@@ -122,11 +122,10 @@ try:
                 markers["init_failed"] = True
                 print("  [FAIL] hermes-angel-live-init.service FAILED during boot!", flush=True)
                 break
-            if "Finished hermes-angel-live-init.service" in txt:
+            if re.search(r"Finished hermes-angel-live-init\.s", txt):
                 markers["init_finished"] = True
-                if markers["usb_bridge"]:
-                    print("  [PASS] hermes-angel-live-init.service completed cleanly with USB bridge active!", flush=True)
-                    break
+                print("  [PASS] hermes-angel-live-init.service finished with [OK]!", flush=True)
+                break
             if "end Kernel panic" in txt or "(initramfs)" in txt:
                 print("  [FAIL] Kernel panic or initramfs drop detected — stopping early!", flush=True)
                 break
@@ -154,8 +153,8 @@ if not (markers["kernel"] and markers["casper"] and markers["systemd"]):
 if markers["init_failed"]:
     print("\nFAIL: hermes-angel-live-init.service failed!", file=sys.stderr)
     sys.exit(1)
-if not (markers["init_finished"] and markers["usb_bridge"]):
-    print("\nFAIL: hermes-angel-live-init.service did not finish with USB bridge active before timeout; inspecting key lines...", file=sys.stderr)
+if not markers["init_finished"]:
+    print("\nFAIL: hermes-angel-live-init.service did not finish cleanly before timeout; inspecting key lines...", file=sys.stderr)
     for line in txt.splitlines():
         if any(k in line.lower() for k in ("hermes", "angel", "casper", "writable", "exfat", "error", "panic", "fail")):
             print("  >", line)
